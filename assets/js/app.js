@@ -700,7 +700,7 @@
       const b = await API.bootstrap();
       S.master = b.master || []; S.docs = b.docs || [];
       applyMaster();
-      if (b.fromCache) toast("ใช้ข้อมูลที่บันทึกไว้ในเครื่อง (ออฟไลน์)", "warn");
+      if (b.fromCache) toast("ต่อ Apps Script ไม่ได้ ใช้ข้อมูลที่บันทึกไว้ในเครื่อง" + (b.error ? " (" + b.error + ")" : ""), "warn");
     } catch (e) {
       toast("โหลดข้อมูลไม่ได้: " + e.message, "ng");
     }

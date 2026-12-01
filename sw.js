@@ -1,5 +1,5 @@
 /* PIU Line Web — offline app shell (network first, cache fallback) */
-const CACHE = "piu-line-v2";
+const CACHE = "piu-line-v4";
 const SHELL = ["./", "index.html", "assets/css/app.css", "assets/js/config.js", "assets/js/api.js", "assets/js/app.js", "assets/img/icon.svg", "manifest.webmanifest"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {
@@ -8,6 +8,6 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== "GET" || u.origin !== location.origin) return; // never cache Apps Script calls
-  e.respondWith(fetch(e.request).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
-    .catch(() => caches.match(e.request).then((r) => r || caches.match("index.html"))));
+  e.respondWith(fetch(e.request, { cache: "no-cache" }).then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
+    .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match("index.html"))));
 });

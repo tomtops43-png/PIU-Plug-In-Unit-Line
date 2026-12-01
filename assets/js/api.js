@@ -227,7 +227,7 @@
 
   // ---------------- reads with cache ----------------
   async function read(action, params, cacheKey) {
-    const ck = K.cache + "." + (cacheKey || action);
+    const ck = K.cache + "." + (isDemo() ? "demo" : apiUrl().slice(-24)) + "." + (cacheKey || action); // never mix DEMO cache with real data
     try {
       let res;
       if (isDemo()) {
@@ -246,7 +246,7 @@
     } catch (e) {
       if (e.server) throw e;
       const c = LS.get(ck, null);
-      if (c) return Object.assign({}, c, { fromCache: true });
+      if (c) return Object.assign({}, c, { fromCache: true, error: e.message });
       throw e;
     }
   }
