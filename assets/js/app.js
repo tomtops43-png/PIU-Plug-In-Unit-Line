@@ -687,7 +687,7 @@
     $("#setMsg").textContent = errs.length ? `มี ${errs.length} รายการที่เซิร์ฟเวอร์ปฏิเสธ: ${errs[0].error}` : "";
     $("#setDlg").showModal();
   }
-  function setTheme(t) { document.documentElement.dataset.theme = t; LS.set("piu.theme", t); $("meta[name=theme-color]").content = t === "light" ? "#eef2f8" : "#0b1220"; }
+  function setTheme(t) { document.documentElement.dataset.theme = t; LS.set("piu.theme2", t); $("meta[name=theme-color]").content = t === "light" ? "#ffffff" : "#0b1220"; }
 
   // ======================= bootstrap =======================
   function applyMaster() {
@@ -781,7 +781,7 @@
   }
 
   async function init() {
-    setTheme(LS.get("piu.theme", "dark"));
+    setTheme(LS.get("piu.theme2", "light"));
     $("#lineName").textContent = CFG.LINE_NAME;
     $("#demoBadge").hidden = !API.isDemo();
     tick(); setInterval(tick, 1000);
