@@ -9,6 +9,7 @@ Line web for the PIU (Plug-In Unit) assembly line — GitHub Pages + Google Apps
 - OWS viewer TH/EN — เปิด Rev ล่าสุดจากชีต `DocIndex` (ไฟล์อยู่ใน Google Drive)
 - Daily check sheet ต่อกะ และ First Piece ต่อรุ่น/สถานี (ตัดสิน OK/NG อัตโนมัติ + ตรวจซ้ำฝั่งเซิร์ฟเวอร์)
 - Serial / QR traceability: งานไหนผ่านสถานีไหน ใคร เมื่อไร, เตือนข้ามสถานี/สแกนซ้ำ
+- แผน vs ผลผลิตรายชั่วโมง, NG / ซ่อม + Pareto, Andon / หยุดไลน์ (จับเวลา), รายงานรายวัน + Export CSV / พิมพ์, คลังเอกสาร
 - Offline queue (localStorage) ส่งอัตโนมัติเมื่อกลับมาออนไลน์, PWA ติดตั้งบนหน้าจอแท็บเล็ตได้
 - โหมด DEMO เมื่อยังไม่ใส่ URL ของ Apps Script (ข้อมูลตัวอย่าง ไม่ใช่สเปคจริง)
 
@@ -34,3 +35,13 @@ docs/SETUP_TH.md          คู่มือติดตั้ง
 
 repo นี้เป็น **Public** — ห้าม commit OWS, First Piece, สเปค หรือไฟล์ Excel/PDF ของลูกค้า
 ข้อมูลจริงอยู่ใน Google Sheet (`Master`, `DocIndex`) และ Google Drive เท่านั้น (`.gitignore` กันไฟล์ xlsx/pdf/csv ไว้แล้ว)
+
+## หน้าจอ (โหมด DEMO)
+
+| ไลน์ผลิต | แผน / ผลผลิต |
+|---|---|
+| ![line](docs/screenshots/line.jpg) | ![plan](docs/screenshots/plan.jpg) |
+| **NG / ซ่อม** | **Andon / หยุดไลน์** |
+| ![ng](docs/screenshots/ng.jpg) | ![andon](docs/screenshots/andon.jpg) |
+| **สแกน Serial** | **รายงาน** |
+| ![scan](docs/screenshots/scan.jpg) | ![report](docs/screenshots/report.jpg) |

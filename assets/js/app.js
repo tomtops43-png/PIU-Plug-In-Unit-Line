@@ -12,7 +12,8 @@
     model: LS.get("piu.model", CFG.MODELS[0].code),
     station: null, tab: "ows", lang: LS.get("piu.lang", "TH"),
     shift: null, status: null,
-    daily: {}, fp: {}, scanRes: "OK"
+    daily: {}, fp: {}, scanRes: "OK",
+    view: "line", ngFilter: "open", docLang: "", report: null
   };
 
   // ======================= utilities =======================
@@ -44,6 +45,17 @@
     const base = S.stations.find((s) => s.code === code) || { code };
     return { code, name: row ? row.item : base.name_th || code, desc: row ? row.criteria || "" : "" };
   }
+  function catList(type, fallback) {
+    const rows = S.master.filter((m) => m.type === type).map((m) => m.item).filter(Boolean);
+    return rows.length ? rows : fallback;
+  }
+  const defectList = () => catList("DEFECT", CFG.DEFECTS);
+  const andonList = () => catList("ANDON", CFG.ANDON_CATEGORIES);
+  function minutesSince(date, time) {
+    const t = new Date(date + "T" + (time || "00:00") + ":00");
+    return Math.max(0, Math.floor((Date.now() - t.getTime()) / 60000));
+  }
+  const fmtMin = (m) => (m >= 60 ? Math.floor(m / 60) + " ชม. " + (m % 60) + " น." : m + " นาที");
   function itemsFor(type) {
     return S.master.filter((m) => m.type === type && match(m.model, S.model) && (type === "DAILY" || match(m.station, S.station)));
   }
@@ -82,7 +94,8 @@
     const dailyDone = !!(S.status && S.status.daily && S.status.daily[S.shift]);
     const fp = st.fp;
     let cls = "s-idle";
-    if (st.ng > 0 || (fp && fp.result === "NG")) cls = "s-ng";
+    if (st.andon) cls = "s-ng s-andon";
+    else if (st.ng > 0 || (fp && fp.result === "NG")) cls = "s-ng";
     else if (dailyDone && fp && fp.result === "OK") cls = "s-ok";
     else if (dailyDone || fp || st.ok) cls = "s-warn";
     return { st, dailyDone, fp, cls, ready: dailyDone && fp && fp.result === "OK" };
@@ -97,6 +110,7 @@
       const dChip = `<span class="chip ${x.dailyDone ? "ok" : ""}">Daily ${x.dailyDone ? "✓" : "–"}</span>`;
       const last = x.st.last ? `${esc(x.st.last.time)} · ${esc(x.st.last.serial)}` : "ยังไม่มีงานผ่าน";
       return `<button class="st-node ${x.cls}" data-station="${s.code}">
+          ${x.st.andon ? `<span class="andon-tag">🚨 ANDON</span>` : ""}
           <div class="st-code">${s.code}</div>
           <div class="st-name">${esc(info.name)}</div>
           <div class="st-chips">${dChip}${fpChip}</div>
@@ -111,7 +125,14 @@
     $("#kpiFpy").textContent = k.fpy == null ? "–" : k.fpy + "%";
     $("#kpiFpyBar").style.width = (k.fpy || 0) + "%";
     $("#kpiReady").textContent = ready + "/" + S.stations.length;
+    const andon = (S.status && S.status.andon) || [];
+    $("#andonStrip").hidden = !andon.length;
+    $("#andonStrip").innerHTML = andon.map((a) => `<button class="andon-pill" data-andon-st="${esc(a.station)}">🚨 <span class="mono">${esc(a.station)}</span> ${esc(a.category)} · ${fmtMin(minutesSince(a.date, a.start))}</button>`).join("");
+    $("#navAndon").hidden = !andon.length; $("#navAndon").textContent = andon.length;
+    const openNg = ((S.status && S.status.ngList) || []).filter((n) => !n.repair).length;
+    $("#navNg").hidden = !openNg; $("#navNg").textContent = openNg;
     renderFeed();
+    if (S.view !== "line" && S.view !== "report") renderView();
   }
 
   function renderFeed() {
@@ -157,6 +178,7 @@
   // ======================= station =======================
   function openStation(code) {
     S.station = code;
+    if (S.view !== "line") { S.view = "line"; $$("#mainNav button").forEach((b) => b.classList.toggle("active", b.dataset.view === "line")); $$("main > .view").forEach((v) => v.classList.remove("active")); }
     $("#view-line").classList.remove("active");
     $("#view-station").classList.add("active");
     const info = stationInfo(code);
@@ -189,6 +211,8 @@
   }
   function renderStationDots() {
     const x = stationState(S.station);
+    $("#andonBtn").classList.toggle("on", !!x.st.andon);
+    $("#andonBtnText").textContent = x.st.andon ? `ปิด Andon (${fmtMin(minutesSince(x.st.andon.date, x.st.andon.start))})` : "เรียก Andon";
     $("#dotDaily").className = "tab-dot " + (x.dailyDone ? "ok" : "");
     $("#dotFp").className = "tab-dot " + (x.fp ? (x.fp.result === "OK" ? "ok" : "ng") : "");
     const d = S.status && S.status.daily && S.status.daily[S.shift];
@@ -362,7 +386,7 @@
       renderScanFeed();
       if (warn) { flash("warn", serial, warn); beep(false); }
       else { flash(data.result === "OK" ? "ok" : "ng", (data.result === "OK" ? "✓ " : "✕ ") + serial, res.sent ? S.station + " · " + data.result : "บันทึกในเครื่อง รอส่ง"); beep(data.result === "OK"); }
-      if (data.result === "NG") { S.scanRes = "OK"; $$(".res").forEach((b) => b.classList.toggle("active", b.dataset.res === "OK")); }
+      if (data.result === "NG") { S.scanRes = "OK"; $$("#scanForm .res").forEach((b) => b.classList.toggle("active", b.dataset.res === "OK")); $("#defectChips").hidden = true; }
       $("#scanRemark").value = "";
       refreshStatus();
     } catch (e) {
@@ -396,6 +420,235 @@
     if (camStream) camStream.getTracks().forEach((t) => t.stop());
     camStream = null; const v = $("#camVideo"); if (v) v.hidden = true;
   }
+
+
+  // ======================= main menu =======================
+  function setView(v) {
+    S.view = v;
+    $$("#mainNav button").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+    $$("main > .view").forEach((sec) => sec.classList.remove("active"));
+    if (v === "line") { (S.station ? $("#view-station") : $("#view-line")).classList.add("active"); }
+    else { stopCam(); $("#view-" + v).classList.add("active"); }
+    renderView();
+    window.scrollTo({ top: 0 });
+  }
+  function renderView() {
+    if (S.view === "plan") renderPlan();
+    else if (S.view === "ng") renderNg();
+    else if (S.view === "andon") renderAndon();
+    else if (S.view === "report") loadReport();
+    else if (S.view === "docs") renderDocs();
+  }
+
+  // ---------- pareto helper ----------
+  function pareto(el, obj, unit) {
+    const rows = Object.entries(obj || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+    const max = rows.length ? rows[0][1] : 1;
+    el.innerHTML = rows.length ? rows.map(([k, n]) => `<div class="p-row"><span class="lbl2" title="${esc(k)}">${esc(k)}</span><div class="p-track"><div class="p-fill" style="width:${(100 * n / max).toFixed(1)}%"></div></div><span class="n">${n}${unit || ""}</span></div>`).join("")
+      : `<div class="empty">ไม่มีข้อมูล</div>`;
+  }
+
+  // ---------- PLAN ----------
+  function planCalc() {
+    const st = S.status || {}; const plan = st.plan; const hourly = st.hourly || {};
+    const actual = (st.kpi && st.kpi.output) || 0;
+    if (!plan) return { plan: null, actual, hourly };
+    const [sh, sm] = (plan.start || "08:00").split(":").map(Number), [eh, em] = (plan.end || "17:00").split(":").map(Number);
+    const spanMin = Math.max(60, (eh * 60 + em) - (sh * 60 + sm));
+    const perHour = plan.perHour || Math.ceil(plan.target / (spanMin / 60));
+    const now = new Date(); const nowMin = now.getHours() * 60 + now.getMinutes();
+    const elapsed = Math.min(spanMin, Math.max(0, nowMin - (sh * 60 + sm)));
+    const should = Math.min(plan.target, Math.round(plan.target * elapsed / spanMin));
+    const rate = elapsed > 0 ? actual / (elapsed / 60) : 0;
+    let eta = "–";
+    if (actual >= plan.target) eta = "ครบแล้ว ✓";
+    else if (rate > 0) { const m = sh * 60 + sm + elapsed + Math.round((plan.target - actual) / rate * 60); eta = String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
+    return { plan, actual, hourly, perHour, should, rate, eta, sh, eh, em };
+  }
+  function renderPlan() {
+    const c = planCalc();
+    $("#planSub").textContent = S.model + (c.plan ? ` · ${c.plan.start}–${c.plan.end} · ตั้งโดย ${c.plan.by || "-"}` : " · ยังไม่ได้ตั้งแผนวันนี้");
+    $("#planActual").textContent = c.actual;
+    const pct = c.plan ? Math.min(100, Math.round(100 * c.actual / c.plan.target)) : 0;
+    $("#planPct").textContent = c.plan ? pct + "%" : "–";
+    $("#planRing").style.strokeDashoffset = (326.7 * (1 - pct / 100)).toFixed(1);
+    $("#planTarget").textContent = c.plan ? c.plan.target : "–";
+    $("#planShould").textContent = c.plan ? c.should : "–";
+    const gap = c.plan ? c.actual - c.should : null;
+    $("#planGap").textContent = gap == null ? "–" : (gap > 0 ? "+" : "") + gap;
+    $("#planGap").className = "kpi-val " + (gap == null ? "" : gap >= 0 ? "ok" : "ng");
+    $("#planRing").style.stroke = gap == null || gap >= 0 ? "var(--ok)" : "var(--warn)";
+    $("#planRate").textContent = c.plan ? c.rate.toFixed(1) : "–";
+    $("#planEta").textContent = c.plan ? c.eta : "–";
+    // hourly bars
+    const hours = [];
+    const from = c.plan ? c.sh : 8, to = c.plan ? (c.em > 0 ? c.eh : c.eh - 1) : 17;
+    for (let h = from; h <= to; h++) hours.push(String(h).padStart(2, "0"));
+    Object.keys(c.hourly).forEach((h) => { if (!hours.includes(h)) hours.push(h); });
+    hours.sort();
+    const nowH = String(new Date().getHours()).padStart(2, "0");
+    const max = Math.max(c.perHour || 0, ...hours.map((h) => c.hourly[h] || 0), 1) * 1.15;
+    $("#hourlyChart").innerHTML = hours.map((h) => {
+      const v = c.hourly[h] || 0, future = h > nowH;
+      const low = c.perHour && !future && h < nowH && v < c.perHour;
+      return `<div class="hbar ${future ? "future" : low ? "low" : ""}">
+        ${c.perHour ? `<div class="tgt" style="bottom:${(100 * c.perHour / max).toFixed(1)}%"></div>` : ""}
+        <div class="v">${future ? "" : v}</div><div class="bar" style="height:${(100 * v / max).toFixed(1)}%"></div><div class="h">${h}:00</div></div>`;
+    }).join("");
+  }
+  function openPlan() {
+    if (!requireUser(openPlan)) return;
+    const p = S.status && S.status.plan;
+    $("#planModel").textContent = S.model + " · " + API.ymd();
+    $("#pTarget").value = p ? p.target : ""; $("#pPerHour").value = p && p.perHour ? p.perHour : "";
+    if (p) { $("#pStart").value = p.start || "08:00"; $("#pEnd").value = p.end || "17:00"; }
+    $("#planDlg").showModal();
+  }
+  async function savePlan(e) {
+    e.preventDefault();
+    const data = { date: API.ymd(), model: S.model, shift: S.shift, target: Number($("#pTarget").value), perHour: Number($("#pPerHour").value) || "", start: $("#pStart").value, end: $("#pEnd").value, empId: S.user.empId, name: S.user.name };
+    try { const r = await API.submit("plan", data); $("#planDlg").close(); toast(r.sent ? "บันทึกแผนแล้ว" : "บันทึกในเครื่อง รอส่ง", r.sent ? "ok" : "warn"); refreshStatus(); }
+    catch (err) { toast("บันทึกไม่สำเร็จ: " + err.message, "ng"); }
+  }
+
+  // ---------- NG / REWORK ----------
+  let ngCurrent = null, ngResult = "REPAIRED";
+  function renderNg() {
+    const all = (S.status && S.status.ngList) || [];
+    const list = S.ngFilter === "open" ? all.filter((n) => !n.repair) : all;
+    $("#ngCount").textContent = list.length + " รายการ";
+    $("#ngList").innerHTML = list.length ? list.map((n, i) => {
+      const r = n.repair; const badge = r ? (r.result === "REPAIRED" ? `<span class="badge ok">ซ่อมแล้ว</span>` : r.result === "SCRAP" ? `<span class="badge ng">Scrap</span>` : `<span class="badge q">Hold</span>`) : `<span class="badge ng">รอซ่อม</span>`;
+      return `<li class="clickable" data-ng="${all.indexOf(n)}"><span class="t">${esc(n.time)}</span><div><div class="s">${esc(n.serial)}</div><div class="sub">${esc(n.station)} · ${esc(n.remark || "-")}${r ? " → " + esc(r.action || r.defect) : ""}</div></div>${badge}</li>`;
+    }).join("") : `<li class="empty">${S.ngFilter === "open" ? "ไม่มีงานรอซ่อม 👍" : "วันนี้ไม่มีงาน NG"}</li>`;
+    pareto($("#pareto"), S.status && S.status.defects);
+  }
+  function openNgDlg(n) {
+    if (!requireUser(() => openNgDlg(n))) return;
+    ngCurrent = n; ngResult = "REPAIRED";
+    $("#ngInfo").textContent = `${n.serial} · ${n.station} · ${n.time}`;
+    const defs = defectList();
+    $("#ngDefects").innerHTML = defs.map((d) => `<button type="button" class="${n.remark === d ? "sel" : ""}">${esc(d)}</button>`).join("");
+    $("#ngDefectOther").value = defs.includes(n.remark) ? "" : (n.remark || "");
+    $("#ngCause").value = ""; $("#ngAction").value = "";
+    $$("#ngForm .res").forEach((b) => b.classList.toggle("active", b.dataset.r === "REPAIRED"));
+    $("#ngDlg").showModal();
+  }
+  async function saveNg(e) {
+    e.preventDefault();
+    const sel = $("#ngDefects button.sel");
+    const defect = $("#ngDefectOther").value.trim() || (sel ? sel.textContent : "");
+    if (!defect) { toast("เลือกอาการเสีย", "warn"); return; }
+    const data = { serial: ngCurrent.serial, model: S.model, station: ngCurrent.station, defect, cause: $("#ngCause").value.trim(), action: $("#ngAction").value.trim(), result: ngResult, empId: S.user.empId, name: S.user.name };
+    try { const r = await API.submit("ng", data); $("#ngDlg").close(); toast(r.sent ? "บันทึกการซ่อมแล้ว" : "บันทึกในเครื่อง รอส่ง", r.sent ? "ok" : "warn"); refreshStatus(); }
+    catch (err) { toast("บันทึกไม่สำเร็จ: " + err.message, "ng"); }
+  }
+
+  // ---------- ANDON ----------
+  let andonStation = null;
+  function andonOf(code) { return ((S.status && S.status.andon) || []).find((a) => a.station === code) || null; }
+  function renderAndon() {
+    $("#andonGrid").innerHTML = S.stations.map((s) => {
+      const a = andonOf(s.code); const info = stationInfo(s.code);
+      return a ? `<button class="andon-card on" data-andon-st="${s.code}"><div class="st-code">${s.code}</div><div class="timer" data-since="${esc(a.date)}|${esc(a.start)}">${fmtMin(minutesSince(a.date, a.start))}</div><small>${esc(a.category)}${a.detail ? " · " + esc(a.detail) : ""}</small><small>แตะเพื่อปิด</small></button>`
+        : `<button class="andon-card" data-andon-st="${s.code}"><div class="st-code">${s.code}</div><small>${esc(info.name)}</small><small class="muted">แตะเพื่อเรียก</small></button>`;
+    }).join("");
+    const dt = (S.status && S.status.downtime) || { minutes: 0, list: [] };
+    const openMin = ((S.status && S.status.andon) || []).reduce((t, a) => t + minutesSince(a.date, a.start), 0);
+    $("#dtTotal").textContent = dt.minutes + openMin;
+    $("#dtList").innerHTML = dt.list.length ? dt.list.slice().reverse().map((d) => `<li><span class="t">${esc(d.start)}</span><div><div class="s">${esc(d.station)} · ${esc(d.category)}</div><div class="sub">${esc(d.detail || "")} ${esc(d.by || "")}${d.closedBy ? " → " + esc(d.closedBy) : ""}</div></div><span class="badge ${d.end ? "q" : "ng"}">${d.end ? d.minutes + " น." : "เปิดอยู่"}</span></li>`).join("")
+      : `<li class="empty">วันนี้ยังไม่มีการหยุดไลน์</li>`;
+    const byCat = {}; dt.list.forEach((d) => (byCat[d.category] = (byCat[d.category] || 0) + (d.end ? d.minutes : minutesSince(d.date, d.start))));
+    pareto($("#dtPareto"), byCat, " น.");
+  }
+  function andonTap(code) {
+    if (!requireUser(() => andonTap(code))) return;
+    const a = andonOf(code);
+    if (a) { closeAndon(code, a); return; }
+    andonStation = code;
+    $("#andonSt").textContent = code;
+    $("#andonCats").innerHTML = andonList().map((c) => `<button type="button">${esc(c)}</button>`).join("");
+    $("#andonDetail").value = "";
+    $("#andonDlg").showModal();
+  }
+  async function openAndon(e) {
+    e.preventDefault();
+    const sel = $("#andonCats button.sel");
+    if (!sel) { toast("เลือกสาเหตุ", "warn"); return; }
+    const data = { id: API.uid(), model: S.model, station: andonStation, category: sel.textContent, detail: $("#andonDetail").value.trim(), empId: S.user.empId, name: S.user.name };
+    try {
+      const r = await API.submit("andon_open", data); $("#andonDlg").close(); beep(false);
+      toast(r.sent ? `เรียก Andon ${andonStation} แล้ว` : "บันทึกในเครื่อง รอส่ง", "ng");
+      if (!r.sent) addLocalAndon(data);
+      refreshStatus();
+    } catch (err) { toast("เรียกไม่สำเร็จ: " + err.message, "ng"); }
+  }
+  function addLocalAndon(d) { // show an offline andon right away
+    S.status = S.status || {}; S.status.andon = (S.status.andon || []).concat({ id: d.id, station: d.station, category: d.category, detail: d.detail, date: API.ymd(), start: API.hm(), by: d.name });
+    renderLine();
+  }
+  async function closeAndon(code, a) {
+    const note = prompt(`ปิด Andon ${code} (${a.category})\nแก้ไขอย่างไร?`, "");
+    if (note === null) return;
+    try {
+      const r = await API.submit("andon_close", { id: a.id, station: code, detail: note, empId: S.user.empId, name: S.user.name });
+      toast(r.sent ? `ปิด Andon ${code}${r.minutes != null ? " · หยุด " + r.minutes + " นาที" : ""}` : "บันทึกในเครื่อง รอส่ง", "ok"); beep(true);
+      if (!r.sent && S.status) { S.status.andon = (S.status.andon || []).filter((x) => x.station !== code); renderLine(); }
+      refreshStatus();
+    } catch (err) { toast("ปิดไม่สำเร็จ: " + err.message, "ng"); }
+  }
+
+  // ---------- REPORT ----------
+  async function loadReport() {
+    const date = $("#repDate").value || API.ymd(); $("#repDate").value = date;
+    $("#repSub").textContent = S.model + " · " + date + " · กำลังโหลด…";
+    try { S.report = await API.report(S.model, date); } catch (e) { $("#repSub").textContent = "โหลดไม่ได้: " + e.message; return; }
+    const r = S.report, k = r.kpi || {};
+    $("#repSub").textContent = S.model + " · " + date + (r.fromCache ? " · (ข้อมูลในเครื่อง)" : "");
+    const dtMin = (r.downtime && r.downtime.minutes) || 0;
+    $("#repKpis").innerHTML = [["เข้าไลน์", k.input || 0, ""], ["ผลิตเสร็จ", k.output || 0, "ok"], ["NG", k.ng || 0, "ng"], ["FPY", k.fpy == null ? "–" : k.fpy + "%", ""], ["หยุดไลน์ (นาที)", dtMin, dtMin ? "ng" : ""]]
+      .map(([l, v, c]) => `<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-val ${c}">${v}</div></div>`).join("");
+    $("#repTable").innerHTML = `<tr><th>สถานี</th><th>ชื่อ</th><th>OK</th><th>NG</th><th>First Piece</th><th>หยุดไลน์</th></tr>` + S.stations.map((s) => {
+      const x = r.stations[s.code] || {}; const dt = ((r.downtime && r.downtime.list) || []).filter((d) => d.station === s.code).reduce((t, d) => t + (d.minutes || 0), 0);
+      return `<tr><td class="mono">${s.code}</td><td>${esc(stationInfo(s.code).name)}</td><td class="num">${x.ok || 0}</td><td class="num">${x.ng || 0}</td><td>${x.fp ? `<span class="badge ${x.fp.result === "OK" ? "ok" : "ng"}">${x.fp.result}</span> ${esc(x.fp.time)} ${esc(x.fp.name)}` : "<span class='muted'>ยังไม่ตรวจ</span>"}</td><td class="num">${dt ? dt + " น." : "–"}</td></tr>`;
+    }).join("");
+    $("#repDaily").innerHTML = CFG.SHIFTS.map((sh) => { const d = r.daily && r.daily[sh.code]; return `<div class="tl-row"><span class="st">${esc(sh.name)}</span><div>${d ? `${esc(d.time)} · ${esc(d.name)}${d.ngItems && d.ngItems.length ? `<ul class="rep-list">${d.ngItems.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}` : "<span class='muted'>ยังไม่ได้ตรวจ</span>"}</div><span class="badge ${d ? (d.ng ? "ng" : "ok") : "q"}">${d ? (d.ng ? "NG " + d.ng : "OK") : "–"}</span></div>`; }).join("");
+    const fpNg = r.fpNg || {};
+    $("#repFp").innerHTML = Object.keys(fpNg).length ? Object.entries(fpNg).map(([st, items]) => `<div class="tl-row"><span class="st">${esc(st)}</span><ul class="rep-list">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><span class="badge ng">NG</span></div>`).join("") : `<div class="empty">ไม่มีหัวข้อที่ไม่ผ่าน</div>`;
+    pareto($("#repDefects"), r.defects);
+    const dl = (r.downtime && r.downtime.list) || [];
+    $("#repDowntime").innerHTML = dl.length ? dl.map((d) => `<div class="tl-row"><span class="st">${esc(d.station)}</span><div>${esc(d.start)}–${esc(d.end || "…")} · ${esc(d.category)}<div class="muted">${esc(d.detail || "")}</div></div><span class="badge q">${d.minutes || 0} น.</span></div>`).join("") : `<div class="empty">ไม่มีการหยุดไลน์</div>`;
+  }
+  async function exportCsv() {
+    const date = $("#repDate").value || API.ymd();
+    try {
+      const r = await API.exportRows(S.model, date);
+      const csv = [r.header].concat(r.rows).map((row) => row.map((v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+      const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `PIU_Traceability_${S.model}_${date}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast(`ส่งออก ${r.rows.length} แถว`, "ok");
+    } catch (e) { toast("ส่งออกไม่ได้: " + e.message, "ng"); }
+  }
+
+  // ---------- DOCUMENTS ----------
+  function renderDocs() {
+    const q = ($("#docSearch").value || "").trim().toLowerCase();
+    const list = S.docs.filter((d) => d.url && String(d.active).toUpperCase() !== "N" && match(d.model, S.model) && (!S.docLang || String(d.lang).toUpperCase() === S.docLang))
+      .filter((d) => !q || [d.station, d.lang, d.docType, d.docNo, d.rev, d.title].join(" ").toLowerCase().includes(q))
+      .sort((a, b) => String(a.station).localeCompare(String(b.station)) || String(a.lang).localeCompare(String(b.lang)) || (revNum(b.rev) - revNum(a.rev)));
+    const seen = new Set();
+    const latest = list.filter((d) => { const k = [d.docType, d.station, d.lang].join("|"); if (seen.has(k)) return false; seen.add(k); return true; });
+    $("#docGrid").innerHTML = latest.length ? latest.map((d) => `<a class="doc-card" href="${esc(d.url)}" target="_blank" rel="noopener">
+        <div class="doc-ico ${String(d.lang).toUpperCase() === "EN" ? "en" : ""}">${esc(d.lang || "PDF")}</div>
+        <div><b>${esc(d.docType || "OWS")} · ${esc(d.station === "*" ? "ทุกสถานี" : d.station)}</b><span>${esc([d.docNo, d.rev, d.updatedAt && String(d.updatedAt).slice(0, 10)].filter(Boolean).join(" · "))}</span></div></a>`).join("")
+      : `<div class="empty">ยังไม่มีเอกสารในชีต DocIndex สำหรับ ${esc(S.model)}<br>อัปโหลด OWS ไป Google Drive แล้วรัน syncDocIndex (ดูคู่มือ)</div>`;
+  }
+
+  // andon timers tick
+  setInterval(() => {
+    $$("[data-since]").forEach((el) => { const [d, t] = el.dataset.since.split("|"); el.textContent = fmtMin(minutesSince(d, t)); });
+  }, 15000);
 
   // ======================= login / settings =======================
   let afterLogin = null;
@@ -457,7 +710,7 @@
   function bind() {
     $("#modelSwitch").addEventListener("click", (e) => {
       const b = e.target.closest("[data-model]"); if (!b) return;
-      S.model = b.dataset.model; LS.set("piu.model", S.model); renderModels(); S.status = null; renderLine(); refreshStatus();
+      S.model = b.dataset.model; LS.set("piu.model", S.model); renderModels(); S.status = null; renderLine(); refreshStatus().then(renderView);
     });
     $("#lineFlow").addEventListener("click", (e) => { const n = e.target.closest("[data-station]"); if (n) openStation(n.dataset.station); });
     $("#backBtn").onclick = closeStation;
@@ -470,7 +723,35 @@
     $("#dailySubmit").onclick = () => submitList("daily");
     $("#fpSubmit").onclick = () => submitList("fp");
     $("#scanForm").addEventListener("submit", (e) => { e.preventDefault(); doScan($("#scanInput").value); });
-    $$(".res").forEach((b) => (b.onclick = () => { S.scanRes = b.dataset.res; $$(".res").forEach((x) => x.classList.toggle("active", x === b)); if (S.scanRes === "NG") $("#scanRemark").focus(); else $("#scanInput").focus(); }));
+    $$("#scanForm .res").forEach((b) => (b.onclick = () => {
+      S.scanRes = b.dataset.res; $$("#scanForm .res").forEach((x) => x.classList.toggle("active", x === b));
+      const ng = S.scanRes === "NG"; $("#defectChips").hidden = !ng;
+      if (ng) $("#defectChips").innerHTML = defectList().map((d) => `<button type="button">${esc(d)}</button>`).join("");
+      else $("#scanRemark").value = "";
+      $("#scanInput").focus();
+    }));
+    $("#mainNav").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (!b) return; if (b.dataset.view === "line" && S.view === "line" && S.station) closeStation(); else setView(b.dataset.view); });
+    $("#andonBtn").onclick = () => andonTap(S.station);
+    $("#andonStrip").addEventListener("click", (e) => { const b = e.target.closest("[data-andon-st]"); if (b) setView("andon"); });
+    $("#andonGrid").addEventListener("click", (e) => { const b = e.target.closest("[data-andon-st]"); if (b) andonTap(b.dataset.andonSt); });
+    $("#andonCats").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $$("#andonCats button").forEach((x) => x.classList.toggle("sel", x === b)); });
+    $("#andonForm").addEventListener("submit", openAndon);
+    $("#andonCancel").onclick = () => $("#andonDlg").close();
+    $("#planEditBtn").onclick = openPlan;
+    $("#planForm").addEventListener("submit", savePlan);
+    $("#planCancel").onclick = () => $("#planDlg").close();
+    $("#ngFilter").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; S.ngFilter = b.dataset.f; $$("#ngFilter button").forEach((x) => x.classList.toggle("active", x === b)); renderNg(); });
+    $("#ngList").addEventListener("click", (e) => { const li = e.target.closest("[data-ng]"); if (li) openNgDlg(S.status.ngList[Number(li.dataset.ng)]); });
+    $("#ngDefects").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $$("#ngDefects button").forEach((x) => x.classList.toggle("sel", x === b)); $("#ngDefectOther").value = ""; });
+    $$("#ngForm .res").forEach((b) => (b.onclick = () => { ngResult = b.dataset.r; $$("#ngForm .res").forEach((x) => x.classList.toggle("active", x === b)); }));
+    $("#ngForm").addEventListener("submit", saveNg);
+    $("#ngCancel").onclick = () => $("#ngDlg").close();
+    $("#repDate").addEventListener("change", loadReport);
+    $("#repCsv").onclick = exportCsv;
+    $("#repPrint").onclick = () => window.print();
+    $("#docSearch").addEventListener("input", renderDocs);
+    $("#docLang").addEventListener("click", (e) => { const b = e.target.closest("[data-l]"); if (!b) return; S.docLang = b.dataset.l; $$("#docLang button").forEach((x) => x.classList.toggle("active", x === b)); renderDocs(); });
+    $("#defectChips").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $$("#defectChips button").forEach((x) => x.classList.toggle("sel", x === b)); $("#scanRemark").value = b.textContent; $("#scanInput").focus(); });
     $("#camBtn").onclick = () => (camStream ? stopCam() : startCam());
     $("#traceForm").addEventListener("submit", (e) => { e.preventDefault(); doTrace($("#traceInput").value); });
     $("#refreshBtn").onclick = refreshStatus;
@@ -496,7 +777,7 @@
     window.addEventListener("online", () => { renderNet(); API.flush().then(refreshStatus); });
     window.addEventListener("offline", renderNet);
     API.onQueue((n) => { $("#queueCount").textContent = n; $("#queuePill").classList.toggle("has-queue", n > 0); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.station && !$("dialog[open]")) closeStation(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.station && S.view === "line" && !$("dialog[open]")) closeStation(); });
   }
 
   async function init() {

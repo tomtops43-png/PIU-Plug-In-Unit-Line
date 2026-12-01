@@ -35,6 +35,16 @@
     </div>
   </header>
 
+  <!-- ============ MAIN MENU ============ -->
+  <nav class="mainnav" id="mainNav" aria-label="เมนูหลัก">
+    <button data-view="line" class="active"><svg viewBox="0 0 24 24" class="ico"><path d="M3 20h18M5 20V9l4 3V9l4 3V9l4 3V4h2v16"/></svg><span>ไลน์ผลิต</span></button>
+    <button data-view="plan"><svg viewBox="0 0 24 24" class="ico"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>แผน / ผลผลิต</span></button>
+    <button data-view="ng"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg><span>NG / ซ่อม</span><b class="nav-badge" id="navNg" hidden>0</b></button>
+    <button data-view="andon"><svg viewBox="0 0 24 24" class="ico"><path d="M6 18V11a6 6 0 1 1 12 0v7"/><path d="M4 18h16M12 2v2M3.5 6.5l1.5 1M20.5 6.5L19 7.5"/></svg><span>Andon / หยุดไลน์</span><b class="nav-badge alarm" id="navAndon" hidden>0</b></button>
+    <button data-view="report"><svg viewBox="0 0 24 24" class="ico"><path d="M6 3h9l4 4v14H6z"/><path d="M9 17v-3M12 17v-6M15 17v-4"/></svg><span>รายงาน</span></button>
+    <button data-view="docs"><svg viewBox="0 0 24 24" class="ico"><path d="M3 6h7l2 2h9v11H3z"/></svg><span>เอกสาร</span></button>
+  </nav>
+
   <main>
     <!-- ============ LINE OVERVIEW ============ -->
     <section id="view-line" class="view active">
@@ -45,6 +55,8 @@
         </div>
         <div class="model-switch" id="modelSwitch" role="tablist" aria-label="เลือกรุ่น"></div>
       </div>
+
+      <div class="andon-strip" id="andonStrip" hidden></div>
 
       <div class="kpis">
         <div class="kpi"><div class="kpi-label">เข้าไลน์วันนี้ <span class="en">Input</span></div><div class="kpi-val" id="kpiIn">0</div><div class="kpi-foot">สแกนที่ ST.01</div></div>
@@ -96,6 +108,7 @@
             <div class="muted mono" id="stModel">-</div>
           </div>
         </div>
+        <button class="btn btn-andon" id="andonBtn"><svg viewBox="0 0 24 24" class="ico"><path d="M6 18V11a6 6 0 1 1 12 0v7"/><path d="M4 18h16"/></svg><span id="andonBtnText">เรียก Andon</span></button>
         <div class="station-nav">
           <button class="icon-btn" id="prevSt" title="สถานีก่อนหน้า"><svg viewBox="0 0 24 24" class="ico"><path d="M15 6l-6 6 6 6"/></svg></button>
           <button class="icon-btn" id="nextSt" title="สถานีถัดไป"><svg viewBox="0 0 24 24" class="ico"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -178,6 +191,7 @@
                 <button type="button" data-res="OK" class="res res-ok active">OK ผ่าน</button>
                 <button type="button" data-res="NG" class="res res-ng">NG ไม่ผ่าน</button>
               </div>
+              <div class="chips-pick" id="defectChips" hidden></div>
               <input id="scanRemark" class="input" placeholder="หมายเหตุ (ถ้า NG ระบุอาการ)">
               <button class="btn btn-primary btn-lg w-full" type="submit">บันทึก</button>
             </form>
@@ -190,6 +204,71 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- ============ PLAN vs ACTUAL ============ -->
+    <section id="view-plan" class="view">
+      <div class="line-head">
+        <div><h1>แผนผลิต vs ผลผลิตจริง <span class="en">Plan vs actual</span></h1><p class="muted" id="planSub">-</p></div>
+        <button class="btn btn-ghost" id="planEditBtn">ตั้งแผนวันนี้</button>
+      </div>
+      <div class="plan-hero">
+        <div class="ring-wrap"><svg viewBox="0 0 120 120" class="ring"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" id="planRing"/></svg>
+          <div class="ring-text"><div class="mono big" id="planPct">0%</div><div class="muted">ของแผน</div></div></div>
+        <div class="plan-nums">
+          <div class="kpi"><div class="kpi-label">แผนทั้งวัน <span class="en">Target</span></div><div class="kpi-val" id="planTarget">–</div></div>
+          <div class="kpi"><div class="kpi-label">ผลิตได้ <span class="en">Actual</span></div><div class="kpi-val ok" id="planActual">0</div></div>
+          <div class="kpi"><div class="kpi-label">ควรได้ ณ ตอนนี้ <span class="en">Should be</span></div><div class="kpi-val" id="planShould">–</div></div>
+          <div class="kpi"><div class="kpi-label">ส่วนต่าง <span class="en">Gap</span></div><div class="kpi-val" id="planGap">–</div></div>
+          <div class="kpi"><div class="kpi-label">อัตราเฉลี่ย <span class="en">Rate</span></div><div class="kpi-val" id="planRate">–</div><div class="kpi-foot">ชิ้น / ชั่วโมง</div></div>
+          <div class="kpi"><div class="kpi-label">คาดว่าจบ <span class="en">Forecast</span></div><div class="kpi-val" id="planEta">–</div></div>
+        </div>
+      </div>
+      <div class="card"><div class="card-head"><h3>ผลผลิตรายชั่วโมง <span class="en">Hourly output (ผ่าน ST.07)</span></h3><div class="legend"><span><i class="lg lg-ok"></i>ได้ตามเป้า</span><span><i class="lg lg-ng"></i>ต่ำกว่าเป้า</span><span><i class="lg lg-line"></i>เป้า/ชม.</span></div></div>
+        <div class="hourly" id="hourlyChart"></div>
+      </div>
+    </section>
+
+    <!-- ============ NG / REWORK ============ -->
+    <section id="view-ng" class="view">
+      <div class="line-head"><div><h1>งานเสียและการซ่อม <span class="en">NG &amp; rework</span></h1><p class="muted">งานที่สแกน NG วันนี้ แตะเพื่อบันทึกการซ่อม / Scrap</p></div>
+        <div class="seg" id="ngFilter"><button data-f="open" class="active">รอซ่อม</button><button data-f="all">ทั้งหมด</button></div></div>
+      <div class="grid-2 top0">
+        <div class="card"><div class="card-head"><h3>รายการ NG วันนี้</h3><span class="muted" id="ngCount">0</span></div><ul id="ngList" class="feed tall"></ul></div>
+        <div class="card"><div class="card-head"><h3>Pareto อาการเสีย <span class="en">Defect pareto</span></h3></div><div id="pareto" class="pareto"></div></div>
+      </div>
+    </section>
+
+    <!-- ============ ANDON ============ -->
+    <section id="view-andon" class="view">
+      <div class="line-head"><div><h1>Andon / หยุดไลน์ <span class="en">Downtime</span></h1><p class="muted">กดเรียกเมื่อสถานีมีปัญหา ระบบจับเวลาจนกว่าจะปิด</p></div>
+        <div class="kpi mini"><div class="kpi-label">หยุดรวมวันนี้</div><div class="kpi-val" id="dtTotal">0</div><div class="kpi-foot">นาที</div></div></div>
+      <div class="andon-grid" id="andonGrid"></div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h3>ประวัติวันนี้</h3></div><ul id="dtList" class="feed tall"></ul></div>
+        <div class="card"><div class="card-head"><h3>นาทีหยุดตามสาเหตุ</h3></div><div id="dtPareto" class="pareto"></div></div>
+      </div>
+    </section>
+
+    <!-- ============ REPORT ============ -->
+    <section id="view-report" class="view">
+      <div class="line-head"><div><h1>รายงานประจำวัน <span class="en">Daily report</span></h1><p class="muted" id="repSub">-</p></div>
+        <div class="row gap-s wrap no-print"><input type="date" id="repDate" class="input w-date"><button class="btn btn-ghost" id="repCsv">Export CSV</button><button class="btn btn-primary" id="repPrint">พิมพ์ / PDF</button></div></div>
+      <div class="kpis" id="repKpis"></div>
+      <div class="card mt"><div class="card-head"><h3>สรุปรายสถานี</h3></div><div class="table-wrap"><table class="tbl" id="repTable"></table></div></div>
+      <div class="grid-2">
+        <div class="card"><div class="card-head"><h3>ใบตรวจเช็คประจำวัน</h3></div><div id="repDaily"></div></div>
+        <div class="card"><div class="card-head"><h3>First Piece ที่ไม่ผ่าน</h3></div><div id="repFp"></div></div>
+        <div class="card"><div class="card-head"><h3>อาการเสีย</h3></div><div id="repDefects" class="pareto"></div></div>
+        <div class="card"><div class="card-head"><h3>หยุดไลน์</h3></div><div id="repDowntime"></div></div>
+      </div>
+    </section>
+
+    <!-- ============ DOCUMENTS ============ -->
+    <section id="view-docs" class="view">
+      <div class="line-head"><div><h1>คลังเอกสาร <span class="en">Documents</span></h1><p class="muted">เอกสารฉบับล่าสุดจาก Google Drive (ชีต DocIndex)</p></div>
+        <div class="row gap-s wrap"><input id="docSearch" class="input w-search" placeholder="ค้นหา เช่น ST.05, Torque, EN"><div class="seg" id="docLang"><button data-l="" class="active">ทั้งหมด</button><button data-l="TH">TH</button><button data-l="EN">EN</button></div></div></div>
+      <div id="docGrid" class="doc-grid"></div>
     </section>
   </main>
 
@@ -231,6 +310,50 @@
         <button class="btn btn-primary" id="setSave">บันทึก</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- ============ NG REPAIR ============ -->
+  <dialog id="ngDlg" class="dlg">
+    <form class="dlg-body" id="ngForm">
+      <h2>บันทึกการซ่อม <span class="en">Rework</span></h2>
+      <div class="muted mono" id="ngInfo">-</div>
+      <label class="lbl">อาการเสีย</label>
+      <div class="chips-pick" id="ngDefects"></div>
+      <input id="ngDefectOther" class="input" placeholder="อาการอื่น ๆ (ถ้าไม่มีในรายการ)">
+      <label class="lbl">สาเหตุ</label>
+      <input id="ngCause" class="input" placeholder="เช่น ไขควงตั้งค่า Torque ผิด">
+      <label class="lbl">การแก้ไข</label>
+      <input id="ngAction" class="input" placeholder="เช่น ขันใหม่ 5.5 N·m + มาร์คใหม่">
+      <div class="result-pick three">
+        <button type="button" data-r="REPAIRED" class="res res-ok active">ซ่อมแล้ว</button>
+        <button type="button" data-r="HOLD" class="res res-warn">Hold รอตัดสิน</button>
+        <button type="button" data-r="SCRAP" class="res res-ng">Scrap</button>
+      </div>
+      <div class="row gap-s end"><button type="button" class="btn btn-ghost" id="ngCancel">ยกเลิก</button><button class="btn btn-primary" type="submit">บันทึก</button></div>
+    </form>
+  </dialog>
+
+  <!-- ============ ANDON CALL ============ -->
+  <dialog id="andonDlg" class="dlg">
+    <form class="dlg-body" id="andonForm">
+      <h2 class="andon-title">เรียก Andon <span class="mono" id="andonSt">ST.01</span></h2>
+      <label class="lbl">สาเหตุ</label>
+      <div class="chips-pick big" id="andonCats"></div>
+      <input id="andonDetail" class="input" placeholder="รายละเอียด (ถ้ามี)">
+      <div class="row gap-s end"><button type="button" class="btn btn-ghost" id="andonCancel">ยกเลิก</button><button class="btn btn-danger" type="submit">เรียก Andon</button></div>
+    </form>
+  </dialog>
+
+  <!-- ============ PLAN ============ -->
+  <dialog id="planDlg" class="dlg">
+    <form class="dlg-body" id="planForm">
+      <h2>ตั้งแผนผลิตวันนี้</h2>
+      <div class="muted mono" id="planModel">-</div>
+      <label class="lbl">เป้าทั้งวัน (ชิ้น)</label><input id="pTarget" class="input mono" inputmode="numeric" required>
+      <label class="lbl">เป้าต่อชั่วโมง (ชิ้น)</label><input id="pPerHour" class="input mono" inputmode="numeric" placeholder="ว่างไว้ = คำนวณจากเวลาทำงาน">
+      <div class="row gap-s"><div class="w-full"><label class="lbl">เริ่ม</label><input id="pStart" type="time" class="input" value="08:00"></div><div class="w-full"><label class="lbl">เลิก</label><input id="pEnd" type="time" class="input" value="17:00"></div></div>
+      <div class="row gap-s end"><button type="button" class="btn btn-ghost" id="planCancel">ยกเลิก</button><button class="btn btn-primary" type="submit">บันทึกแผน</button></div>
+    </form>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

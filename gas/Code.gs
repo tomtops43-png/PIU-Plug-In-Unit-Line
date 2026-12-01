@@ -2,14 +2,16 @@
  * PIU Line Web — Google Apps Script backend
  * ---------------------------------------------------------------
  * Database : the Google Sheet this script is bound to
- * Sheets   : Master, DocIndex, Users, DailyCheck, FirstPiece, Traceability
+ * Sheets   : Master, DocIndex, Users, DailyCheck, FirstPiece, Traceability,
+ *            NGLog, Downtime, Plan
  * Deploy   : Deploy > New deployment > Web app
  *            Execute as: Me   |   Who has access: Anyone
  * Security : every request must carry the token stored in
  *            Script Properties (key API_TOKEN). Run initToken() once.
  *
- * GET  ?action=ping|bootstrap|login|status|trace&token=...
- * POST {token, action:"submit", kind:"daily"|"fp"|"trace", clientId, createdAt, data}
+ * GET  ?action=ping|bootstrap|login|status|report|export|trace&token=...
+ * POST {token, action:"submit", kind, clientId, createdAt, data}
+ *      kind = daily | fp | trace | ng | plan | andon_open | andon_close
  */
 
 var TZ = 'Asia/Bangkok';
@@ -20,7 +22,10 @@ var SHEETS = {
   Users:        ['EmpID', 'Name', 'Role', 'Active'],
   DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
   FirstPiece:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'Station', 'Serial', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Min', 'Max', 'Unit', 'Result', 'Remark', 'Overall', 'ClientId'],
-  Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId']
+  Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId'],
+  NGLog:        ['Timestamp', 'Date', 'Time', 'Serial', 'Model', 'Station', 'Defect', 'Cause', 'Action', 'Result', 'EmpID', 'Name', 'ClientId'],
+  Downtime:     ['Id', 'Date', 'Start', 'End', 'Minutes', 'Model', 'Station', 'Category', 'Detail', 'OpenedBy', 'ClosedBy', 'Status', 'ClientId'],
+  Plan:         ['Timestamp', 'Date', 'Shift', 'Model', 'Target', 'PerHour', 'Start', 'End', 'EmpID', 'Name', 'ClientId']
 };
 
 var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07'];
@@ -37,6 +42,8 @@ function doGet(e) {
       case 'bootstrap': return json_(bootstrap_());
       case 'login':     return json_(login_(p.empId));
       case 'status':    return json_(status_(p.model));
+      case 'report':    return json_(status_(p.model, p.date, true));
+      case 'export':    return json_(exportRows_(p.date || now_().date, p.model));
       case 'trace':     return json_(trace_(p.serial));
       default:          return json_({ ok: false, error: 'Unknown action' });
     }
@@ -54,10 +61,12 @@ function doPost(e) {
     if (!body.clientId) throw new Error('Missing clientId');
     lock.waitLock(20000);
     var kind = body.kind;
-    var target = kind === 'daily' ? 'DailyCheck' : kind === 'fp' ? 'FirstPiece' : kind === 'trace' ? 'Traceability' : null;
+    var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime' };
+    var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
-    if (alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
-    var res = kind === 'daily' ? saveDaily_(body) : kind === 'fp' ? saveFp_(body) : saveTrace_(body);
+    if (kind !== 'andon_close' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
+    var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_ };
+    var res = SAVE[kind](body);
     return json_(res);
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err) });
@@ -90,51 +99,89 @@ function login_(empId) {
   return { ok: true, user: u };
 }
 
-function status_(model) {
-  var today = now_().date;
+function status_(model, date, full) {
+  var today = date || now_().date;
   var stations = {};
-  STATIONS.forEach(function (s) { stations[s] = { ok: 0, ng: 0, last: null, fp: null }; });
+  STATIONS.forEach(function (s) { stations[s] = { ok: 0, ng: 0, last: null, fp: null, andon: null }; });
 
-  var tr = tailRows_('Traceability', 6000).filter(function (r) { return fmtDate_(r.Date) === today && (!model || str_(r.Model) === model); });
+  var tr = tailRows_('Traceability', 8000).filter(function (r) { return fmtDate_(r.Date) === today && (!model || str_(r.Model) === model); });
   tr.forEach(function (r) {
     var s = stations[str_(r.Station)]; if (!s) return;
     if (str_(r.Result) === 'NG') s.ng++; else s.ok++;
     s.last = { serial: str_(r.Serial), time: fmtTime_(r.Time), result: str_(r.Result), name: str_(r.Name) };
   });
 
-  tailRows_('FirstPiece', 3000).forEach(function (r) {
+  var fpRows = {};
+  tailRows_('FirstPiece', 4000).forEach(function (r) {
     if (fmtDate_(r.Date) !== today || str_(r.Model) !== model) return;
     var s = stations[str_(r.Station)]; if (!s) return;
     s.fp = { result: str_(r.Overall), time: fmtTime_(r.Time), name: str_(r.Name), serial: str_(r.Serial) };
+    if (full && str_(r.Result) !== 'OK') (fpRows[str_(r.Station)] = fpRows[str_(r.Station)] || []).push(str_(r.Step) + ' ' + str_(r.Item) + ' = ' + str_(r.Value));
   });
 
   var daily = {};
-  tailRows_('DailyCheck', 3000).forEach(function (r) {
+  tailRows_('DailyCheck', 4000).forEach(function (r) {
     if (fmtDate_(r.Date) !== today) return;
     var sh = str_(r.Shift);
-    var d = daily[sh] || (daily[sh] = { time: fmtTime_(r.Time), name: str_(r.Name), ng: 0, ids: {} });
-    if (!d.ids[r.ClientId]) { d.ids = {}; d.ids[r.ClientId] = 1; d.ng = 0; d.time = fmtTime_(r.Time); d.name = str_(r.Name); }
-    if (str_(r.Result) === 'NG') d.ng++;
+    var d = daily[sh];
+    if (!d || d.id !== str_(r.ClientId)) d = daily[sh] = { id: str_(r.ClientId), time: fmtTime_(r.Time), name: str_(r.Name), ng: 0, ngItems: [] };
+    if (str_(r.Result) === 'NG') { d.ng++; d.ngItems.push(str_(r.Step) + '. ' + str_(r.Item) + (str_(r.Remark) ? ' (' + str_(r.Remark) + ')' : '')); }
   });
-  Object.keys(daily).forEach(function (k) { delete daily[k].ids; });
+  Object.keys(daily).forEach(function (k) { delete daily[k].id; if (!full) delete daily[k].ngItems; });
 
+  // Andon / downtime
+  var andon = [], downtimeMin = 0, downtimeList = [];
+  rows_('Downtime').forEach(function (r) {
+    var open = str_(r.Status) !== 'CLOSED';
+    if (model && str_(r.Model) && str_(r.Model) !== model) return;
+    var item = { id: str_(r.Id), station: str_(r.Station), category: str_(r.Category), detail: str_(r.Detail), date: fmtDate_(r.Date),
+                 start: fmtTime_(r.Start), end: fmtTime_(r.End), minutes: Number(r.Minutes) || 0, by: str_(r.OpenedBy), closedBy: str_(r.ClosedBy) };
+    if (open) { andon.push(item); if (stations[item.station]) stations[item.station].andon = item; }
+    if (item.date === today) { downtimeMin += item.minutes; downtimeList.push(item); }
+  });
+
+  // hourly output at the last station + plan
   var first = STATIONS[0], last = STATIONS[STATIONS.length - 1];
-  var input = {}, out = {}, ngSerials = {}, ngCount = 0;
+  var hourly = {};
+  var input = {}, out = {}, ngSerials = {}, ngCount = 0, ngList = [];
   tr.forEach(function (r) {
     var s = str_(r.Serial);
     if (str_(r.Station) === first) input[s] = 1;
-    if (str_(r.Station) === last && str_(r.Result) === 'OK') out[s] = 1;
-    if (str_(r.Result) === 'NG') { ngSerials[s] = 1; ngCount++; }
+    if (str_(r.Station) === last && str_(r.Result) === 'OK' && !out[s]) { out[s] = 1; var h = fmtTime_(r.Time).slice(0, 2); hourly[h] = (hourly[h] || 0) + 1; }
+    if (str_(r.Result) === 'NG') { ngSerials[s] = 1; ngCount++; ngList.push({ time: fmtTime_(r.Time), serial: s, station: str_(r.Station), remark: str_(r.Remark), name: str_(r.Name) }); }
   });
+  var repairs = {};
+  rows_('NGLog').forEach(function (r) {
+    if (fmtDate_(r.Date) !== today) return;
+    repairs[str_(r.Serial) + '|' + str_(r.Station)] = { result: str_(r.Result), defect: str_(r.Defect), action: str_(r.Action), time: fmtTime_(r.Time), name: str_(r.Name) };
+  });
+  ngList.forEach(function (n) { n.repair = repairs[n.serial + '|' + n.station] || null; });
+  var defects = {};
+  rows_('NGLog').forEach(function (r) { if (fmtDate_(r.Date) === today && (!model || str_(r.Model) === model)) defects[str_(r.Defect)] = (defects[str_(r.Defect)] || 0) + 1; });
+  ngList.forEach(function (n) { if (!n.repair) { var k = n.remark || 'ยังไม่ระบุ'; defects[k] = (defects[k] || 0) + 1; } });
+
+  var plan = null;
+  rows_('Plan').forEach(function (r) { if (fmtDate_(r.Date) === today && str_(r.Model) === model) plan = { shift: str_(r.Shift), target: Number(r.Target) || 0, perHour: Number(r.PerHour) || 0, start: fmtTime_(r.Start), end: fmtTime_(r.End), by: str_(r.Name) }; });
+
   var outKeys = Object.keys(out);
   var good = outKeys.filter(function (s) { return !ngSerials[s]; }).length;
-  var feed = tr.slice(-30).reverse().map(function (r) {
+  var feed = tr.slice(-40).reverse().map(function (r) {
     return { time: fmtTime_(r.Time), serial: str_(r.Serial), station: str_(r.Station), result: str_(r.Result), name: str_(r.Name), remark: str_(r.Remark) };
   });
-  return {
-    ok: true, date: today, stations: stations, daily: daily, feed: feed,
+  var res = {
+    ok: true, date: today, stations: stations, daily: daily, feed: feed, andon: andon, hourly: hourly, plan: plan,
+    ngList: ngList.reverse(), defects: defects, downtime: { minutes: downtimeMin, list: downtimeList },
     kpi: { input: Object.keys(input).length, output: outKeys.length, ng: ngCount, fpy: outKeys.length ? Math.round(100 * good / outKeys.length) : null }
   };
+  if (full) res.fpNg = fpRows;
+  return res;
+}
+
+function exportRows_(date, model) {
+  var rows = rows_('Traceability').filter(function (r) { return fmtDate_(r.Date) === date && (!model || str_(r.Model) === model); }).map(function (r) {
+    return [fmtDate_(r.Date), fmtTime_(r.Time), str_(r.Shift), str_(r.Serial), str_(r.Model), str_(r.Station), str_(r.Result), str_(r.EmpID), str_(r.Name), str_(r.Remark), str_(r.Warning)];
+  });
+  return { ok: true, header: ['Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning'], rows: rows };
 }
 
 function trace_(serial) {
@@ -222,6 +269,62 @@ function saveFp_(body) {
             str_(m.Unit), r.result || 'NG', str_(r.x.remark) || (r.m ? '' : 'ไม่พบหัวข้อใน Master'), overall, body.clientId];
   }));
   return { ok: true, overall: overall, warnings: [] };
+}
+
+function saveNg_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  var serial = String(d.serial || '').trim().toUpperCase();
+  if (!serial) throw new Error('ไม่มี Serial');
+  if (!str_(d.defect)) throw new Error('เลือกอาการเสีย');
+  if (['REPAIRED', 'SCRAP', 'HOLD'].indexOf(d.result) < 0) throw new Error('ผลการซ่อมไม่ถูกต้อง');
+  var t = when_(body.createdAt);
+  append_('NGLog', [[t.iso, t.date, t.time, serial, str_(d.model), str_(d.station), str_(d.defect), str_(d.cause), str_(d.action), d.result, user.empId, user.name, body.clientId]]);
+  return { ok: true, warnings: [] };
+}
+
+function savePlan_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  checkModel_(d.model);
+  var target = Number(d.target);
+  if (!(target > 0)) throw new Error('เป้าผลิตต้องมากกว่า 0');
+  var t = when_(body.createdAt);
+  append_('Plan', [[t.iso, str_(d.date) || t.date, str_(d.shift), d.model, target, Number(d.perHour) || '', str_(d.start), str_(d.end), user.empId, user.name, body.clientId]]);
+  return { ok: true, warnings: [] };
+}
+
+function andonOpen_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  if (STATIONS.indexOf(d.station) < 0) throw new Error('สถานีไม่ถูกต้อง');
+  if (!str_(d.category)) throw new Error('เลือกสาเหตุ');
+  var open = rows_('Downtime').filter(function (r) { return str_(r.Station) === d.station && str_(r.Status) !== 'CLOSED'; });
+  if (open.length) return { ok: true, warnings: ['สถานีนี้มี Andon เปิดอยู่แล้ว'], id: str_(open[0].Id) };
+  var t = when_(body.createdAt);
+  append_('Downtime', [[str_(d.id) || body.clientId, t.date, t.time, '', '', str_(d.model), d.station, str_(d.category), str_(d.detail), user.name, '', 'OPEN', body.clientId]]);
+  return { ok: true, warnings: [], id: str_(d.id) || body.clientId };
+}
+
+function andonClose_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  var sh = sheet_('Downtime'), v = sh.getDataRange().getValues(), h = SHEETS.Downtime;
+  var t = when_(body.createdAt);
+  for (var i = v.length - 1; i >= 1; i--) {
+    var idMatch = d.id && str_(v[i][0]) === str_(d.id);
+    var stMatch = !d.id && str_(v[i][6]) === d.station && str_(v[i][11]) !== 'CLOSED';
+    if (!idMatch && !stMatch) continue;
+    if (str_(v[i][11]) === 'CLOSED') return { ok: true, warnings: [], duplicate: true };
+    var startDate = fmtDate_(v[i][1]), startTime = fmtTime_(v[i][2]);
+    var start = new Date(startDate + 'T' + startTime + ':00+07:00');
+    var end = new Date(body.createdAt || Date.now());
+    var minutes = Math.max(0, Math.round((end - start) / 60000));
+    sh.getRange(i + 1, h.indexOf('End') + 1, 1, 2).setValues([[t.time, minutes]]);
+    sh.getRange(i + 1, h.indexOf('ClosedBy') + 1, 1, 2).setValues([[user.name + (str_(d.detail) ? ' · ' + str_(d.detail) : ''), 'CLOSED']]);
+    return { ok: true, warnings: [], minutes: minutes };
+  }
+  return { ok: true, warnings: ['ไม่พบ Andon ที่เปิดอยู่'] };
 }
 
 function evaluate_(m, value) {
@@ -320,7 +423,7 @@ function setupSheets() {
     sh.getRange(1, 1, 1, h.length).setFontWeight('bold').setBackground('#0b1426').setFontColor('#e8eefb');
     sh.setFrozenRows(1);
     // keep dates/times/codes as plain text so Sheets does not convert them
-    ['Date', 'Time', 'Step', 'EmpID', 'Serial', 'Rev', 'ClientId', 'Timestamp', 'Station'].forEach(function (col) {
+    ['Date', 'Time', 'Step', 'EmpID', 'Serial', 'Rev', 'ClientId', 'Timestamp', 'Station', 'Start', 'End', 'Id'].forEach(function (col) {
       var i = h.indexOf(col);
       if (i >= 0) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
     });
