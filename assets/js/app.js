@@ -1,0 +1,799 @@
+/* PIU Line Web — UI */
+(function () {
+  const CFG = window.PIU_CONFIG, API = window.PIU_API, LS = API.LS;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const S = {
+    master: [], docs: [],
+    models: CFG.MODELS.slice(), stations: CFG.STATIONS.slice(),
+    user: LS.get("piu.user", null),
+    model: LS.get("piu.model", CFG.MODELS[0].code),
+    station: null, tab: "ows", lang: LS.get("piu.lang", "TH"),
+    shift: null, status: null,
+    daily: {}, fp: {}, scanRes: "OK",
+    view: "line", ngFilter: "open", docLang: "", report: null
+  };
+
+  // ======================= utilities =======================
+  function toast(msg, kind) {
+    const t = $("#toast"); t.textContent = msg; t.className = "toast show " + (kind || "");
+    clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = "toast"), 3200);
+  }
+  function beep(ok) {
+    try {
+      const ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = ok ? 1250 : 330; o.type = ok ? "sine" : "square";
+      g.gain.value = 0.08; o.connect(g); g.connect(ctx.destination); o.start();
+      o.stop(ctx.currentTime + (ok ? 0.12 : 0.45));
+    } catch (e) { /* audio not available */ }
+    if (navigator.vibrate) navigator.vibrate(ok ? 40 : [120, 60, 120]);
+  }
+  function autoShift(d) {
+    d = d || new Date(); const m = d.getHours() * 60 + d.getMinutes();
+    const list = CFG.SHIFTS.map((s) => ({ s, m: Number(s.start.slice(0, 2)) * 60 + Number(s.start.slice(3)) })).sort((a, b) => a.m - b.m);
+    let cur = list[list.length - 1].s; list.forEach((x) => { if (m >= x.m) cur = x.s; });
+    return cur.code;
+  }
+  const shiftName = (code) => (CFG.SHIFTS.find((s) => s.code === code) || { name: code }).name;
+  const modelObj = (code) => S.models.find((m) => m.code === code) || { code, short: code, desc: "" };
+  const match = (v, want) => !v || v === "*" || String(v).trim() === want;
+  function stationInfo(code) {
+    const row = S.master.find((m) => m.type === "STATION" && m.station === code && match(m.model, S.model));
+    const base = S.stations.find((s) => s.code === code) || { code };
+    return { code, name: row ? row.item : base.name_th || code, desc: row ? row.criteria || "" : "" };
+  }
+  function catList(type, fallback) {
+    const rows = S.master.filter((m) => m.type === type).map((m) => m.item).filter(Boolean);
+    return rows.length ? rows : fallback;
+  }
+  const defectList = () => catList("DEFECT", CFG.DEFECTS);
+  const andonList = () => catList("ANDON", CFG.ANDON_CATEGORIES);
+  function minutesSince(date, time) {
+    const t = new Date(date + "T" + (time || "00:00") + ":00");
+    return Math.max(0, Math.floor((Date.now() - t.getTime()) / 60000));
+  }
+  const fmtMin = (m) => (m >= 60 ? Math.floor(m / 60) + " ชม. " + (m % 60) + " น." : m + " นาที");
+  function itemsFor(type) {
+    return S.master.filter((m) => m.type === type && match(m.model, S.model) && (type === "DAILY" || match(m.station, S.station)));
+  }
+
+  // ======================= header =======================
+  function tick() {
+    const d = new Date();
+    $("#clock").textContent = d.toLocaleTimeString("th-TH", { hour12: false });
+    $("#dateText").textContent = d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    const sh = autoShift(d);
+    $("#shiftText").textContent = shiftName(sh);
+    if (!S.shift) S.shift = sh;
+  }
+  function renderNet() {
+    const on = navigator.onLine;
+    $("#netPill").classList.toggle("offline", !on);
+    $("#netText").textContent = on ? "ออนไลน์" : "ออฟไลน์";
+    $(".line-board").classList.toggle("paused", !on);
+  }
+  function renderUser() {
+    $("#userText").textContent = S.user ? S.user.name : "เข้าสู่ระบบ";
+    $("#userPill").classList.toggle("logged", !!S.user);
+  }
+
+  // ======================= line overview =======================
+  function renderModels() {
+    $("#modelSwitch").innerHTML = S.models.map((m) =>
+      `<button class="model-btn ${m.code === S.model ? "active" : ""}" data-model="${esc(m.code)}" role="tab">
+         <b>${esc(m.short || m.code)}</b><span>${esc(m.code)}</span>${m.desc ? `<span> · ${esc(m.desc)}</span>` : ""}
+       </button>`).join("");
+    $("#boardModel").textContent = S.model;
+  }
+
+  function stationState(code) {
+    const st = (S.status && S.status.stations && S.status.stations[code]) || { ok: 0, ng: 0 };
+    const dailyDone = !!(S.status && S.status.daily && S.status.daily[S.shift]);
+    const fp = st.fp;
+    let cls = "s-idle";
+    if (st.andon) cls = "s-ng s-andon";
+    else if (st.ng > 0 || (fp && fp.result === "NG")) cls = "s-ng";
+    else if (dailyDone && fp && fp.result === "OK") cls = "s-ok";
+    else if (dailyDone || fp || st.ok) cls = "s-warn";
+    return { st, dailyDone, fp, cls, ready: dailyDone && fp && fp.result === "OK" };
+  }
+
+  function renderLine() {
+    let ready = 0;
+    $("#lineFlow").innerHTML = S.stations.map((s) => {
+      const info = stationInfo(s.code), x = stationState(s.code);
+      if (x.ready) ready++;
+      const fpChip = x.fp ? `<span class="chip ${x.fp.result === "OK" ? "ok" : "ng"}">FP ${x.fp.result}</span>` : `<span class="chip">FP –</span>`;
+      const dChip = `<span class="chip ${x.dailyDone ? "ok" : ""}">Daily ${x.dailyDone ? "✓" : "–"}</span>`;
+      const last = x.st.last ? `${esc(x.st.last.time)} · ${esc(x.st.last.serial)}` : "ยังไม่มีงานผ่าน";
+      return `<button class="st-node ${x.cls}" data-station="${s.code}">
+          ${x.st.andon ? `<span class="andon-tag">🚨 ANDON</span>` : ""}
+          <div class="st-code">${s.code}</div>
+          <div class="st-name">${esc(info.name)}</div>
+          <div class="st-chips">${dChip}${fpChip}</div>
+          <div class="st-counts"><span class="c-ok">✓ ${x.st.ok || 0}</span><span class="c-ng">✕ ${x.st.ng || 0}</span></div>
+          <div class="st-last">${last}</div>
+        </button>`;
+    }).join("");
+    const k = (S.status && S.status.kpi) || {};
+    $("#kpiIn").textContent = k.input || 0;
+    $("#kpiOut").textContent = k.output || 0;
+    $("#kpiNg").textContent = k.ng || 0;
+    $("#kpiFpy").textContent = k.fpy == null ? "–" : k.fpy + "%";
+    $("#kpiFpyBar").style.width = (k.fpy || 0) + "%";
+    $("#kpiReady").textContent = ready + "/" + S.stations.length;
+    const andon = (S.status && S.status.andon) || [];
+    $("#andonStrip").hidden = !andon.length;
+    $("#andonStrip").innerHTML = andon.map((a) => `<button class="andon-pill" data-andon-st="${esc(a.station)}">🚨 <span class="mono">${esc(a.station)}</span> ${esc(a.category)} · ${fmtMin(minutesSince(a.date, a.start))}</button>`).join("");
+    $("#navAndon").hidden = !andon.length; $("#navAndon").textContent = andon.length;
+    const openNg = ((S.status && S.status.ngList) || []).filter((n) => !n.repair).length;
+    $("#navNg").hidden = !openNg; $("#navNg").textContent = openNg;
+    renderFeed();
+    if (S.view !== "line" && S.view !== "report") renderView();
+  }
+
+  function renderFeed() {
+    const q = API.queue().filter((j) => j.kind === "trace" && j.data.model === S.model).reverse()
+      .map((j) => ({ time: API.hm(new Date(j.createdAt)), serial: j.data.serial, station: j.data.station, result: j.data.result, name: j.data.name, queued: true }));
+    const rows = q.concat((S.status && S.status.feed) || []).slice(0, 40);
+    $("#feed").innerHTML = rows.length ? rows.map((r) =>
+      `<li><span class="t">${esc(r.time)}</span>
+        <div><div class="s">${esc(r.serial)}</div><div class="sub">${esc(r.station)} · ${esc(r.name || "")}${r.remark ? " · " + esc(r.remark) : ""}</div></div>
+        <span class="badge ${r.queued ? "q" : r.result === "NG" ? "ng" : "ok"}">${r.queued ? "รอส่ง" : esc(r.result)}</span></li>`).join("")
+      : `<li class="empty">วันนี้ยังไม่มีงานผ่านไลน์</li>`;
+  }
+
+  async function refreshStatus() {
+    try {
+      S.status = await API.status(S.model);
+      if (S.status.fromCache) $("#feed").dataset.cache = "1";
+    } catch (e) { /* keep last */ }
+    renderLine();
+    if (S.station) renderStationDots();
+  }
+
+  async function doTrace(serial) {
+    serial = String(serial || "").trim().toUpperCase();
+    if (!serial) return;
+    const box = $("#traceResult");
+    box.innerHTML = `<div class="empty">กำลังค้นหา…</div>`;
+    try {
+      const res = await API.trace(serial);
+      const rows = res.rows || [];
+      if (!rows.length) { box.innerHTML = `<div class="empty">ไม่พบประวัติ Serial ${esc(serial)}</div>`; return; }
+      const best = {};
+      rows.forEach((r) => { best[r.station] = r.result === "OK" ? "ok" : best[r.station] === "ok" ? "ok" : "ng"; });
+      box.innerHTML = `<div class="tl-head">${S.stations.map((s) => `<span class="tl-step ${best[s.code] || ""}">${s.code.replace("ST.", "")}</span>`).join("")}</div>` +
+        rows.map((r) => `<div class="tl-row"><span class="st">${esc(r.station)}</span>
+          <div><div>${esc(r.date)} ${esc(r.time)} · ${esc(r.name || r.empId || "")}</div><div class="muted mono">${esc(r.model || "")}${r.remark ? " · " + esc(r.remark) : ""}</div></div>
+          <span class="badge ${r.result === "NG" ? "ng" : "ok"}">${esc(r.result)}</span></div>`).join("");
+    } catch (e) {
+      box.innerHTML = `<div class="empty">ค้นหาไม่ได้: ${esc(e.message)}</div>`;
+    }
+  }
+
+  // ======================= station =======================
+  function openStation(code) {
+    S.station = code;
+    if (S.view !== "line") { S.view = "line"; $$("#mainNav button").forEach((b) => b.classList.toggle("active", b.dataset.view === "line")); $$("main > .view").forEach((v) => v.classList.remove("active")); }
+    $("#view-line").classList.remove("active");
+    $("#view-station").classList.add("active");
+    const info = stationInfo(code);
+    $("#stCode").textContent = code;
+    $("#stName").textContent = info.name;
+    $("#stModel").textContent = S.model + (info.desc ? " · " + info.desc : "");
+    S.daily = {}; S.fp = {};
+    renderOws(); renderDaily(); renderFp(); renderScanFeed(); renderStationDots();
+    setTab(S.tab);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    history.replaceState(null, "", "#" + encodeURIComponent(S.model) + "/" + code);
+  }
+  function closeStation() {
+    S.station = null; stopCam();
+    $("#view-station").classList.remove("active");
+    $("#view-line").classList.add("active");
+    history.replaceState(null, "", "#");
+    refreshStatus();
+  }
+  function stepStation(d) {
+    const i = S.stations.findIndex((s) => s.code === S.station);
+    const n = S.stations[(i + d + S.stations.length) % S.stations.length];
+    openStation(n.code);
+  }
+  function setTab(tab) {
+    S.tab = tab;
+    $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.dataset.panel === tab));
+    if (tab === "scan") setTimeout(() => $("#scanInput").focus(), 50); else stopCam();
+  }
+  function renderStationDots() {
+    const x = stationState(S.station);
+    $("#andonBtn").classList.toggle("on", !!x.st.andon);
+    $("#andonBtnText").textContent = x.st.andon ? `ปิด Andon (${fmtMin(minutesSince(x.st.andon.date, x.st.andon.start))})` : "เรียก Andon";
+    $("#dotDaily").className = "tab-dot " + (x.dailyDone ? "ok" : "");
+    $("#dotFp").className = "tab-dot " + (x.fp ? (x.fp.result === "OK" ? "ok" : "ng") : "");
+    const d = S.status && S.status.daily && S.status.daily[S.shift];
+    $("#dailyDone").hidden = !d;
+    if (d) $("#dailyDone").textContent = `${shiftName(S.shift)}: ตรวจแล้วเวลา ${d.time} โดย ${d.name || "-"}${d.ng ? ` · พบ NG ${d.ng} ข้อ` : ""}`;
+    $("#dailyDone").className = "banner " + (d && d.ng ? "ng" : "ok");
+    $("#fpDone").hidden = !x.fp;
+    if (x.fp) {
+      $("#fpDone").textContent = `วันนี้ตรวจ First Piece แล้ว ${x.fp.time} โดย ${x.fp.name || "-"} · ผล ${x.fp.result}`;
+      $("#fpDone").className = "banner " + (x.fp.result === "OK" ? "ok" : "ng");
+    }
+  }
+
+  // ---------- OWS ----------
+  function driveEmbed(url) {
+    if (!url) return "";
+    const m = url.match(/\/d\/([\w-]{20,})/) || url.match(/[?&]id=([\w-]{20,})/);
+    if (m && /google\.com/.test(url)) return "https://drive.google.com/file/d/" + m[1] + "/preview";
+    return url;
+  }
+  function revNum(r) { const m = String(r || "").match(/(\d+)/); return m ? Number(m[1]) : -1; }
+  function findDoc(lang) {
+    const list = S.docs.filter((d) => (d.docType || "OWS").toUpperCase() === "OWS" && match(d.model, S.model) && match(d.station, S.station) && String(d.lang).toUpperCase() === lang && d.url && String(d.active).toUpperCase() !== "N");
+    list.sort((a, b) => (revNum(b.rev) - revNum(a.rev)) || String(b.updatedAt).localeCompare(String(a.updatedAt)) || ((b.station === S.station) - (a.station === S.station)));
+    return list[0] || null;
+  }
+  function renderOws() {
+    $$("#langSeg button").forEach((b) => b.classList.toggle("active", b.dataset.lang === S.lang));
+    const doc = findDoc(S.lang);
+    const f = $("#owsFrame");
+    if (doc) {
+      const src = driveEmbed(doc.url);
+      if (f.dataset.src !== src) { f.src = src; f.dataset.src = src; }
+      f.hidden = false; $("#owsEmpty").hidden = true;
+      $("#owsMeta").textContent = [doc.docNo, doc.rev, doc.updatedAt && ("อัปเดต " + String(doc.updatedAt).slice(0, 10))].filter(Boolean).join(" · ");
+      $("#owsOpen").href = doc.url; $("#owsOpen").hidden = false;
+    } else {
+      f.removeAttribute("src"); f.dataset.src = ""; f.hidden = true; $("#owsEmpty").hidden = false;
+      $("#owsMeta").textContent = S.lang === "TH" ? "OWS ภาษาไทย" : "OWS English";
+      $("#owsOpen").hidden = true;
+    }
+  }
+
+  // ---------- check lists (daily + first piece) ----------
+  function ckRow(kind, it, i) {
+    const key = kind + ":" + it.step + ":" + i;
+    const st = (kind === "daily" ? S.daily : S.fp)[key] || {};
+    const res = it.inputType === "NUMBER" ? API.evalItem(it, st.value) : st.value;
+    let ctrl;
+    if (it.inputType === "NUMBER") {
+      const rng = [it.min !== "" && it.min != null ? "≥ " + it.min : "", it.max !== "" && it.max != null ? "≤ " + it.max : ""].filter(Boolean).join("  ");
+      ctrl = `<div><div class="num-wrap"><input class="input" inputmode="decimal" data-key="${key}" data-num value="${esc(st.value || "")}" placeholder="ค่าจริง"><span class="unit">${esc(it.unit || "")}</span></div>
+              <div class="num-range">${esc(rng)}</div></div>`;
+    } else {
+      ctrl = `<div class="okng"><button type="button" data-key="${key}" data-v="OK" class="${st.value === "OK" ? "sel-ok" : ""}">OK</button>
+              <button type="button" data-key="${key}" data-v="NG" class="${st.value === "NG" ? "sel-ng" : ""}">NG</button></div>`;
+    }
+    return `<div class="ck ${res === "OK" ? "ok" : res === "NG" ? "ng" : ""}" data-row="${key}">
+        <div class="ck-no">${esc(it.step)}</div>
+        <div class="ck-text"><b>${esc(it.item)}</b>${it.criteria ? `<div class="ck-crit">${esc(it.criteria)}</div>` : ""}${it.note ? `<div class="ck-note">${esc(it.note)}</div>` : ""}</div>
+        <div class="ck-ctrl">${ctrl}</div>
+        ${res === "NG" || st.remark ? `<input class="input remark" data-key="${key}" data-remark placeholder="ระบุอาการ / การแก้ไข" value="${esc(st.remark || "")}">` : ""}
+      </div>`;
+  }
+  function renderList(kind) {
+    const items = itemsFor(kind === "daily" ? "DAILY" : "FP");
+    const box = kind === "daily" ? $("#dailyList") : $("#fpList");
+    box.innerHTML = items.length ? items.map((it, i) => ckRow(kind, it, i)).join("")
+      : `<div class="empty">ยังไม่มีหัวข้อตรวจในชีต Master สำหรับ ${esc(S.model)} ${kind === "fp" ? esc(S.station) : ""}</div>`;
+    updateProgress(kind);
+  }
+  function updateProgress(kind) {
+    const items = itemsFor(kind === "daily" ? "DAILY" : "FP");
+    const store = kind === "daily" ? S.daily : S.fp;
+    const done = items.filter((it, i) => { const v = (store[kind + ":" + it.step + ":" + i] || {}).value; return v !== undefined && v !== ""; }).length;
+    $(kind === "daily" ? "#dailyProg" : "#fpProg").style.width = (items.length ? (100 * done / items.length) : 0) + "%";
+    return { items, done };
+  }
+  function renderDaily() {
+    $("#shiftSeg").innerHTML = CFG.SHIFTS.map((s) => `<button data-shift="${s.code}" class="${s.code === S.shift ? "active" : ""}">${esc(s.name)}</button>`).join("");
+    renderList("daily");
+  }
+  function renderFp() { $("#fpSerial").value = ""; renderList("fp"); }
+
+  function bindList(kind) {
+    const box = kind === "daily" ? $("#dailyList") : $("#fpList");
+    const store = () => (kind === "daily" ? S.daily : S.fp);
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-v]"); if (!b) return;
+      const k = b.dataset.key; store()[k] = Object.assign({}, store()[k], { value: b.dataset.v });
+      renderList(kind);
+      if (b.dataset.v === "NG") { const r = box.querySelector(`input[data-remark][data-key="${CSS.escape(k)}"]`); if (r) r.focus(); }
+    });
+    box.addEventListener("input", (e) => {
+      const el = e.target; const k = el.dataset.key; if (!k) return;
+      if (el.hasAttribute("data-num")) {
+        store()[k] = Object.assign({}, store()[k], { value: el.value.replace(",", ".") });
+        const items = itemsFor(kind === "daily" ? "DAILY" : "FP");
+        const idx = Number(k.split(":").pop());
+        const res = API.evalItem(items[idx], store()[k].value);
+        const row = el.closest(".ck"); row.classList.toggle("ok", res === "OK"); row.classList.toggle("ng", res === "NG");
+        updateProgress(kind);
+      } else if (el.hasAttribute("data-remark")) {
+        store()[k] = Object.assign({}, store()[k], { remark: el.value });
+      }
+    });
+    box.addEventListener("change", (e) => { if (e.target.hasAttribute("data-num")) renderList(kind); });
+  }
+
+  async function submitList(kind) {
+    if (!requireUser()) return;
+    const { items, done } = updateProgress(kind);
+    if (!items.length) return;
+    if (done < items.length) { toast(`ยังตรวจไม่ครบ (${done}/${items.length} ข้อ)`, "warn"); return; }
+    const store = kind === "daily" ? S.daily : S.fp;
+    const rows = items.map((it, i) => {
+      const st = store[kind + ":" + it.step + ":" + i] || {};
+      return { step: it.step, item: it.item, inputType: it.inputType, min: it.min, max: it.max, unit: it.unit || "",
+               value: st.value, result: it.inputType === "NUMBER" ? API.evalItem(it, st.value) : st.value, remark: st.remark || "" };
+    });
+    const ngNoRemark = rows.filter((r) => r.result === "NG" && !r.remark);
+    if (ngNoRemark.length) { toast("ข้อที่ NG ต้องระบุอาการ / การแก้ไข", "warn"); renderList(kind); return; }
+    const data = { model: S.model, station: kind === "daily" ? "LINE" : S.station, shift: S.shift, empId: S.user.empId, name: S.user.name, items: rows };
+    if (kind === "fp") {
+      data.serial = $("#fpSerial").value.trim().toUpperCase();
+      if (!data.serial) { toast("กรอก Serial ของชิ้นงานแรก", "warn"); $("#fpSerial").focus(); return; }
+    }
+    const btn = kind === "daily" ? $("#dailySubmit") : $("#fpSubmit");
+    btn.disabled = true;
+    try {
+      const res = await API.submit(kind, data);
+      const ng = rows.filter((r) => r.result === "NG").length;
+      const overall = res.overall || (ng ? "NG" : "OK");
+      if (!res.sent) toast("ออฟไลน์: บันทึกไว้ในเครื่องแล้ว จะส่งอัตโนมัติเมื่อมีสัญญาณ", "warn");
+      else toast(kind === "fp" ? `บันทึก First Piece แล้ว · ผล ${overall}` : `บันทึกใบตรวจเช็ค${shiftName(S.shift)}แล้ว${ng ? ` · NG ${ng} ข้อ` : ""}`, overall === "OK" ? "ok" : "ng");
+      beep(overall === "OK");
+      if (kind === "daily") S.daily = {}; else S.fp = {};
+      kind === "daily" ? renderDaily() : renderFp();
+      refreshStatus();
+    } catch (e) {
+      toast("บันทึกไม่สำเร็จ: " + e.message, "ng");
+    } finally { btn.disabled = false; }
+  }
+
+  // ---------- scan ----------
+  const scanKey = () => "piu.scans." + S.model + "." + S.station + "." + API.ymd();
+  function renderScanFeed() {
+    const list = LS.get(scanKey(), []);
+    $("#scanCount").textContent = list.length + " ชิ้น";
+    $("#scanFeed").innerHTML = list.length ? list.slice().reverse().slice(0, 50).map((r) =>
+      `<li><span class="t">${esc(r.time)}</span><div><div class="s">${esc(r.serial)}</div><div class="sub">${esc(r.name)}${r.warn ? " · ⚠ " + esc(r.warn) : ""}${r.remark ? " · " + esc(r.remark) : ""}</div></div>
+       <span class="badge ${r.queued ? "q" : r.result === "NG" ? "ng" : "ok"}">${r.queued ? "รอส่ง" : esc(r.result)}</span></li>`).join("")
+      : `<li class="empty">ยังไม่มีการสแกนที่สถานีนี้วันนี้</li>`;
+  }
+  function flash(kind, title, sub) {
+    const f = $("#scanFlash"); f.className = "scan-flash " + kind; f.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : "");
+    f.hidden = false; clearTimeout(flash._t); flash._t = setTimeout(() => (f.hidden = true), 1300);
+  }
+  async function doScan(serial) {
+    serial = String(serial || "").trim().toUpperCase();
+    if (!serial) return;
+    if (!requireUser()) return;
+    const data = { serial, model: S.model, station: S.station, result: S.scanRes, remark: $("#scanRemark").value.trim(), empId: S.user.empId, name: S.user.name, shift: S.shift };
+    if (data.result === "NG" && !data.remark) { toast("งาน NG ต้องระบุอาการในหมายเหตุ", "warn"); $("#scanRemark").focus(); return; }
+    $("#scanInput").value = "";
+    try {
+      const res = await API.submit("trace", data);
+      const warn = (res.warnings || []).join(" · ");
+      const rec = { serial, result: data.result, remark: data.remark, name: data.name, time: API.hm(), queued: !res.sent, warn };
+      LS.set(scanKey(), LS.get(scanKey(), []).concat(rec).slice(-300));
+      renderScanFeed();
+      if (warn) { flash("warn", serial, warn); beep(false); }
+      else { flash(data.result === "OK" ? "ok" : "ng", (data.result === "OK" ? "✓ " : "✕ ") + serial, res.sent ? S.station + " · " + data.result : "บันทึกในเครื่อง รอส่ง"); beep(data.result === "OK"); }
+      if (data.result === "NG") { S.scanRes = "OK"; $$("#scanForm .res").forEach((b) => b.classList.toggle("active", b.dataset.res === "OK")); $("#defectChips").hidden = true; }
+      $("#scanRemark").value = "";
+      refreshStatus();
+    } catch (e) {
+      flash("ng", "บันทึกไม่สำเร็จ", e.message); beep(false);
+    }
+    $("#scanInput").focus();
+  }
+
+  // camera scanning via BarcodeDetector (Chrome on Android tablets)
+  let camStream = null, camTimer = null;
+  async function startCam() {
+    if (!("BarcodeDetector" in window)) { toast("อุปกรณ์นี้ไม่รองรับการสแกนด้วยกล้อง ใช้เครื่องยิงบาร์โค้ดแทน", "warn"); return; }
+    try {
+      const det = new window.BarcodeDetector({ formats: ["qr_code", "code_128", "code_39", "data_matrix", "ean_13"] });
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const v = $("#camVideo"); v.srcObject = camStream; v.hidden = false; await v.play();
+      let lastVal = "", lastAt = 0;
+      camTimer = setInterval(async () => {
+        try {
+          const codes = await det.detect(v);
+          if (codes.length) {
+            const val = codes[0].rawValue; const now = Date.now();
+            if (val !== lastVal || now - lastAt > 3000) { lastVal = val; lastAt = now; doScan(val); }
+          }
+        } catch (e) { /* frame not ready */ }
+      }, 350);
+    } catch (e) { toast("เปิดกล้องไม่ได้: " + e.message, "ng"); stopCam(); }
+  }
+  function stopCam() {
+    clearInterval(camTimer); camTimer = null;
+    if (camStream) camStream.getTracks().forEach((t) => t.stop());
+    camStream = null; const v = $("#camVideo"); if (v) v.hidden = true;
+  }
+
+
+  // ======================= main menu =======================
+  function setView(v) {
+    S.view = v;
+    $$("#mainNav button").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+    $$("main > .view").forEach((sec) => sec.classList.remove("active"));
+    if (v === "line") { (S.station ? $("#view-station") : $("#view-line")).classList.add("active"); }
+    else { stopCam(); $("#view-" + v).classList.add("active"); }
+    renderView();
+    window.scrollTo({ top: 0 });
+  }
+  function renderView() {
+    if (S.view === "plan") renderPlan();
+    else if (S.view === "ng") renderNg();
+    else if (S.view === "andon") renderAndon();
+    else if (S.view === "report") loadReport();
+    else if (S.view === "docs") renderDocs();
+  }
+
+  // ---------- pareto helper ----------
+  function pareto(el, obj, unit) {
+    const rows = Object.entries(obj || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+    const max = rows.length ? rows[0][1] : 1;
+    el.innerHTML = rows.length ? rows.map(([k, n]) => `<div class="p-row"><span class="lbl2" title="${esc(k)}">${esc(k)}</span><div class="p-track"><div class="p-fill" style="width:${(100 * n / max).toFixed(1)}%"></div></div><span class="n">${n}${unit || ""}</span></div>`).join("")
+      : `<div class="empty">ไม่มีข้อมูล</div>`;
+  }
+
+  // ---------- PLAN ----------
+  function planCalc() {
+    const st = S.status || {}; const plan = st.plan; const hourly = st.hourly || {};
+    const actual = (st.kpi && st.kpi.output) || 0;
+    if (!plan) return { plan: null, actual, hourly };
+    const [sh, sm] = (plan.start || "08:00").split(":").map(Number), [eh, em] = (plan.end || "17:00").split(":").map(Number);
+    const spanMin = Math.max(60, (eh * 60 + em) - (sh * 60 + sm));
+    const perHour = plan.perHour || Math.ceil(plan.target / (spanMin / 60));
+    const now = new Date(); const nowMin = now.getHours() * 60 + now.getMinutes();
+    const elapsed = Math.min(spanMin, Math.max(0, nowMin - (sh * 60 + sm)));
+    const should = Math.min(plan.target, Math.round(plan.target * elapsed / spanMin));
+    const rate = elapsed > 0 ? actual / (elapsed / 60) : 0;
+    let eta = "–";
+    if (actual >= plan.target) eta = "ครบแล้ว ✓";
+    else if (rate > 0) { const m = sh * 60 + sm + elapsed + Math.round((plan.target - actual) / rate * 60); eta = String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
+    return { plan, actual, hourly, perHour, should, rate, eta, sh, eh, em };
+  }
+  function renderPlan() {
+    const c = planCalc();
+    $("#planSub").textContent = S.model + (c.plan ? ` · ${c.plan.start}–${c.plan.end} · ตั้งโดย ${c.plan.by || "-"}` : " · ยังไม่ได้ตั้งแผนวันนี้");
+    $("#planActual").textContent = c.actual;
+    const pct = c.plan ? Math.min(100, Math.round(100 * c.actual / c.plan.target)) : 0;
+    $("#planPct").textContent = c.plan ? pct + "%" : "–";
+    $("#planRing").style.strokeDashoffset = (326.7 * (1 - pct / 100)).toFixed(1);
+    $("#planTarget").textContent = c.plan ? c.plan.target : "–";
+    $("#planShould").textContent = c.plan ? c.should : "–";
+    const gap = c.plan ? c.actual - c.should : null;
+    $("#planGap").textContent = gap == null ? "–" : (gap > 0 ? "+" : "") + gap;
+    $("#planGap").className = "kpi-val " + (gap == null ? "" : gap >= 0 ? "ok" : "ng");
+    $("#planRing").style.stroke = gap == null || gap >= 0 ? "var(--ok)" : "var(--warn)";
+    $("#planRate").textContent = c.plan ? c.rate.toFixed(1) : "–";
+    $("#planEta").textContent = c.plan ? c.eta : "–";
+    // hourly bars
+    const hours = [];
+    const from = c.plan ? c.sh : 8, to = c.plan ? (c.em > 0 ? c.eh : c.eh - 1) : 17;
+    for (let h = from; h <= to; h++) hours.push(String(h).padStart(2, "0"));
+    Object.keys(c.hourly).forEach((h) => { if (!hours.includes(h)) hours.push(h); });
+    hours.sort();
+    const nowH = String(new Date().getHours()).padStart(2, "0");
+    const max = Math.max(c.perHour || 0, ...hours.map((h) => c.hourly[h] || 0), 1) * 1.15;
+    $("#hourlyChart").innerHTML = hours.map((h) => {
+      const v = c.hourly[h] || 0, future = h > nowH;
+      const low = c.perHour && !future && h < nowH && v < c.perHour;
+      return `<div class="hbar ${future ? "future" : low ? "low" : ""}">
+        ${c.perHour ? `<div class="tgt" style="bottom:${(100 * c.perHour / max).toFixed(1)}%"></div>` : ""}
+        <div class="v">${future ? "" : v}</div><div class="bar" style="height:${(100 * v / max).toFixed(1)}%"></div><div class="h">${h}:00</div></div>`;
+    }).join("");
+  }
+  function openPlan() {
+    if (!requireUser(openPlan)) return;
+    const p = S.status && S.status.plan;
+    $("#planModel").textContent = S.model + " · " + API.ymd();
+    $("#pTarget").value = p ? p.target : ""; $("#pPerHour").value = p && p.perHour ? p.perHour : "";
+    if (p) { $("#pStart").value = p.start || "08:00"; $("#pEnd").value = p.end || "17:00"; }
+    $("#planDlg").showModal();
+  }
+  async function savePlan(e) {
+    e.preventDefault();
+    const data = { date: API.ymd(), model: S.model, shift: S.shift, target: Number($("#pTarget").value), perHour: Number($("#pPerHour").value) || "", start: $("#pStart").value, end: $("#pEnd").value, empId: S.user.empId, name: S.user.name };
+    try { const r = await API.submit("plan", data); $("#planDlg").close(); toast(r.sent ? "บันทึกแผนแล้ว" : "บันทึกในเครื่อง รอส่ง", r.sent ? "ok" : "warn"); refreshStatus(); }
+    catch (err) { toast("บันทึกไม่สำเร็จ: " + err.message, "ng"); }
+  }
+
+  // ---------- NG / REWORK ----------
+  let ngCurrent = null, ngResult = "REPAIRED";
+  function renderNg() {
+    const all = (S.status && S.status.ngList) || [];
+    const list = S.ngFilter === "open" ? all.filter((n) => !n.repair) : all;
+    $("#ngCount").textContent = list.length + " รายการ";
+    $("#ngList").innerHTML = list.length ? list.map((n, i) => {
+      const r = n.repair; const badge = r ? (r.result === "REPAIRED" ? `<span class="badge ok">ซ่อมแล้ว</span>` : r.result === "SCRAP" ? `<span class="badge ng">Scrap</span>` : `<span class="badge q">Hold</span>`) : `<span class="badge ng">รอซ่อม</span>`;
+      return `<li class="clickable" data-ng="${all.indexOf(n)}"><span class="t">${esc(n.time)}</span><div><div class="s">${esc(n.serial)}</div><div class="sub">${esc(n.station)} · ${esc(n.remark || "-")}${r ? " → " + esc(r.action || r.defect) : ""}</div></div>${badge}</li>`;
+    }).join("") : `<li class="empty">${S.ngFilter === "open" ? "ไม่มีงานรอซ่อม 👍" : "วันนี้ไม่มีงาน NG"}</li>`;
+    pareto($("#pareto"), S.status && S.status.defects);
+  }
+  function openNgDlg(n) {
+    if (!requireUser(() => openNgDlg(n))) return;
+    ngCurrent = n; ngResult = "REPAIRED";
+    $("#ngInfo").textContent = `${n.serial} · ${n.station} · ${n.time}`;
+    const defs = defectList();
+    $("#ngDefects").innerHTML = defs.map((d) => `<button type="button" class="${n.remark === d ? "sel" : ""}">${esc(d)}</button>`).join("");
+    $("#ngDefectOther").value = defs.includes(n.remark) ? "" : (n.remark || "");
+    $("#ngCause").value = ""; $("#ngAction").value = "";
+    $$("#ngForm .res").forEach((b) => b.classList.toggle("active", b.dataset.r === "REPAIRED"));
+    $("#ngDlg").showModal();
+  }
+  async function saveNg(e) {
+    e.preventDefault();
+    const sel = $("#ngDefects button.sel");
+    const defect = $("#ngDefectOther").value.trim() || (sel ? sel.textContent : "");
+    if (!defect) { toast("เลือกอาการเสีย", "warn"); return; }
+    const data = { serial: ngCurrent.serial, model: S.model, station: ngCurrent.station, defect, cause: $("#ngCause").value.trim(), action: $("#ngAction").value.trim(), result: ngResult, empId: S.user.empId, name: S.user.name };
+    try { const r = await API.submit("ng", data); $("#ngDlg").close(); toast(r.sent ? "บันทึกการซ่อมแล้ว" : "บันทึกในเครื่อง รอส่ง", r.sent ? "ok" : "warn"); refreshStatus(); }
+    catch (err) { toast("บันทึกไม่สำเร็จ: " + err.message, "ng"); }
+  }
+
+  // ---------- ANDON ----------
+  let andonStation = null;
+  function andonOf(code) { return ((S.status && S.status.andon) || []).find((a) => a.station === code) || null; }
+  function renderAndon() {
+    $("#andonGrid").innerHTML = S.stations.map((s) => {
+      const a = andonOf(s.code); const info = stationInfo(s.code);
+      return a ? `<button class="andon-card on" data-andon-st="${s.code}"><div class="st-code">${s.code}</div><div class="timer" data-since="${esc(a.date)}|${esc(a.start)}">${fmtMin(minutesSince(a.date, a.start))}</div><small>${esc(a.category)}${a.detail ? " · " + esc(a.detail) : ""}</small><small>แตะเพื่อปิด</small></button>`
+        : `<button class="andon-card" data-andon-st="${s.code}"><div class="st-code">${s.code}</div><small>${esc(info.name)}</small><small class="muted">แตะเพื่อเรียก</small></button>`;
+    }).join("");
+    const dt = (S.status && S.status.downtime) || { minutes: 0, list: [] };
+    const openMin = ((S.status && S.status.andon) || []).reduce((t, a) => t + minutesSince(a.date, a.start), 0);
+    $("#dtTotal").textContent = dt.minutes + openMin;
+    $("#dtList").innerHTML = dt.list.length ? dt.list.slice().reverse().map((d) => `<li><span class="t">${esc(d.start)}</span><div><div class="s">${esc(d.station)} · ${esc(d.category)}</div><div class="sub">${esc(d.detail || "")} ${esc(d.by || "")}${d.closedBy ? " → " + esc(d.closedBy) : ""}</div></div><span class="badge ${d.end ? "q" : "ng"}">${d.end ? d.minutes + " น." : "เปิดอยู่"}</span></li>`).join("")
+      : `<li class="empty">วันนี้ยังไม่มีการหยุดไลน์</li>`;
+    const byCat = {}; dt.list.forEach((d) => (byCat[d.category] = (byCat[d.category] || 0) + (d.end ? d.minutes : minutesSince(d.date, d.start))));
+    pareto($("#dtPareto"), byCat, " น.");
+  }
+  function andonTap(code) {
+    if (!requireUser(() => andonTap(code))) return;
+    const a = andonOf(code);
+    if (a) { closeAndon(code, a); return; }
+    andonStation = code;
+    $("#andonSt").textContent = code;
+    $("#andonCats").innerHTML = andonList().map((c) => `<button type="button">${esc(c)}</button>`).join("");
+    $("#andonDetail").value = "";
+    $("#andonDlg").showModal();
+  }
+  async function openAndon(e) {
+    e.preventDefault();
+    const sel = $("#andonCats button.sel");
+    if (!sel) { toast("เลือกสาเหตุ", "warn"); return; }
+    const data = { id: API.uid(), model: S.model, station: andonStation, category: sel.textContent, detail: $("#andonDetail").value.trim(), empId: S.user.empId, name: S.user.name };
+    try {
+      const r = await API.submit("andon_open", data); $("#andonDlg").close(); beep(false);
+      toast(r.sent ? `เรียก Andon ${andonStation} แล้ว` : "บันทึกในเครื่อง รอส่ง", "ng");
+      if (!r.sent) addLocalAndon(data);
+      refreshStatus();
+    } catch (err) { toast("เรียกไม่สำเร็จ: " + err.message, "ng"); }
+  }
+  function addLocalAndon(d) { // show an offline andon right away
+    S.status = S.status || {}; S.status.andon = (S.status.andon || []).concat({ id: d.id, station: d.station, category: d.category, detail: d.detail, date: API.ymd(), start: API.hm(), by: d.name });
+    renderLine();
+  }
+  async function closeAndon(code, a) {
+    const note = prompt(`ปิด Andon ${code} (${a.category})\nแก้ไขอย่างไร?`, "");
+    if (note === null) return;
+    try {
+      const r = await API.submit("andon_close", { id: a.id, station: code, detail: note, empId: S.user.empId, name: S.user.name });
+      toast(r.sent ? `ปิด Andon ${code}${r.minutes != null ? " · หยุด " + r.minutes + " นาที" : ""}` : "บันทึกในเครื่อง รอส่ง", "ok"); beep(true);
+      if (!r.sent && S.status) { S.status.andon = (S.status.andon || []).filter((x) => x.station !== code); renderLine(); }
+      refreshStatus();
+    } catch (err) { toast("ปิดไม่สำเร็จ: " + err.message, "ng"); }
+  }
+
+  // ---------- REPORT ----------
+  async function loadReport() {
+    const date = $("#repDate").value || API.ymd(); $("#repDate").value = date;
+    $("#repSub").textContent = S.model + " · " + date + " · กำลังโหลด…";
+    try { S.report = await API.report(S.model, date); } catch (e) { $("#repSub").textContent = "โหลดไม่ได้: " + e.message; return; }
+    const r = S.report, k = r.kpi || {};
+    $("#repSub").textContent = S.model + " · " + date + (r.fromCache ? " · (ข้อมูลในเครื่อง)" : "");
+    const dtMin = (r.downtime && r.downtime.minutes) || 0;
+    $("#repKpis").innerHTML = [["เข้าไลน์", k.input || 0, ""], ["ผลิตเสร็จ", k.output || 0, "ok"], ["NG", k.ng || 0, "ng"], ["FPY", k.fpy == null ? "–" : k.fpy + "%", ""], ["หยุดไลน์ (นาที)", dtMin, dtMin ? "ng" : ""]]
+      .map(([l, v, c]) => `<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-val ${c}">${v}</div></div>`).join("");
+    $("#repTable").innerHTML = `<tr><th>สถานี</th><th>ชื่อ</th><th>OK</th><th>NG</th><th>First Piece</th><th>หยุดไลน์</th></tr>` + S.stations.map((s) => {
+      const x = r.stations[s.code] || {}; const dt = ((r.downtime && r.downtime.list) || []).filter((d) => d.station === s.code).reduce((t, d) => t + (d.minutes || 0), 0);
+      return `<tr><td class="mono">${s.code}</td><td>${esc(stationInfo(s.code).name)}</td><td class="num">${x.ok || 0}</td><td class="num">${x.ng || 0}</td><td>${x.fp ? `<span class="badge ${x.fp.result === "OK" ? "ok" : "ng"}">${x.fp.result}</span> ${esc(x.fp.time)} ${esc(x.fp.name)}` : "<span class='muted'>ยังไม่ตรวจ</span>"}</td><td class="num">${dt ? dt + " น." : "–"}</td></tr>`;
+    }).join("");
+    $("#repDaily").innerHTML = CFG.SHIFTS.map((sh) => { const d = r.daily && r.daily[sh.code]; return `<div class="tl-row"><span class="st">${esc(sh.name)}</span><div>${d ? `${esc(d.time)} · ${esc(d.name)}${d.ngItems && d.ngItems.length ? `<ul class="rep-list">${d.ngItems.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}` : "<span class='muted'>ยังไม่ได้ตรวจ</span>"}</div><span class="badge ${d ? (d.ng ? "ng" : "ok") : "q"}">${d ? (d.ng ? "NG " + d.ng : "OK") : "–"}</span></div>`; }).join("");
+    const fpNg = r.fpNg || {};
+    $("#repFp").innerHTML = Object.keys(fpNg).length ? Object.entries(fpNg).map(([st, items]) => `<div class="tl-row"><span class="st">${esc(st)}</span><ul class="rep-list">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><span class="badge ng">NG</span></div>`).join("") : `<div class="empty">ไม่มีหัวข้อที่ไม่ผ่าน</div>`;
+    pareto($("#repDefects"), r.defects);
+    const dl = (r.downtime && r.downtime.list) || [];
+    $("#repDowntime").innerHTML = dl.length ? dl.map((d) => `<div class="tl-row"><span class="st">${esc(d.station)}</span><div>${esc(d.start)}–${esc(d.end || "…")} · ${esc(d.category)}<div class="muted">${esc(d.detail || "")}</div></div><span class="badge q">${d.minutes || 0} น.</span></div>`).join("") : `<div class="empty">ไม่มีการหยุดไลน์</div>`;
+  }
+  async function exportCsv() {
+    const date = $("#repDate").value || API.ymd();
+    try {
+      const r = await API.exportRows(S.model, date);
+      const csv = [r.header].concat(r.rows).map((row) => row.map((v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+      const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `PIU_Traceability_${S.model}_${date}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast(`ส่งออก ${r.rows.length} แถว`, "ok");
+    } catch (e) { toast("ส่งออกไม่ได้: " + e.message, "ng"); }
+  }
+
+  // ---------- DOCUMENTS ----------
+  function renderDocs() {
+    const q = ($("#docSearch").value || "").trim().toLowerCase();
+    const list = S.docs.filter((d) => d.url && String(d.active).toUpperCase() !== "N" && match(d.model, S.model) && (!S.docLang || String(d.lang).toUpperCase() === S.docLang))
+      .filter((d) => !q || [d.station, d.lang, d.docType, d.docNo, d.rev, d.title].join(" ").toLowerCase().includes(q))
+      .sort((a, b) => String(a.station).localeCompare(String(b.station)) || String(a.lang).localeCompare(String(b.lang)) || (revNum(b.rev) - revNum(a.rev)));
+    const seen = new Set();
+    const latest = list.filter((d) => { const k = [d.docType, d.station, d.lang].join("|"); if (seen.has(k)) return false; seen.add(k); return true; });
+    $("#docGrid").innerHTML = latest.length ? latest.map((d) => `<a class="doc-card" href="${esc(d.url)}" target="_blank" rel="noopener">
+        <div class="doc-ico ${String(d.lang).toUpperCase() === "EN" ? "en" : ""}">${esc(d.lang || "PDF")}</div>
+        <div><b>${esc(d.docType || "OWS")} · ${esc(d.station === "*" ? "ทุกสถานี" : d.station)}</b><span>${esc([d.docNo, d.rev, d.updatedAt && String(d.updatedAt).slice(0, 10)].filter(Boolean).join(" · "))}</span></div></a>`).join("")
+      : `<div class="empty">ยังไม่มีเอกสารในชีต DocIndex สำหรับ ${esc(S.model)}<br>อัปโหลด OWS ไป Google Drive แล้วรัน syncDocIndex (ดูคู่มือ)</div>`;
+  }
+
+  // andon timers tick
+  setInterval(() => {
+    $$("[data-since]").forEach((el) => { const [d, t] = el.dataset.since.split("|"); el.textContent = fmtMin(minutesSince(d, t)); });
+  }, 15000);
+
+  // ======================= login / settings =======================
+  let afterLogin = null;
+  function requireUser(cb) {
+    if (S.user) return true;
+    afterLogin = cb || null; openLogin(); return false;
+  }
+  function openLogin() {
+    $("#loginErr").hidden = true; $("#loginId").value = "";
+    $("#loginDlg").showModal(); setTimeout(() => $("#loginId").focus(), 50);
+  }
+  async function doLogin(e) {
+    e.preventDefault();
+    const id = $("#loginId").value.trim(); if (!id) return;
+    $("#loginOk").disabled = true;
+    try {
+      const res = await API.login(id);
+      S.user = res.user; LS.set("piu.user", S.user);
+      const known = LS.get("piu.knownUsers", {}); known[S.user.empId] = S.user; LS.set("piu.knownUsers", known);
+      $("#loginDlg").close(); renderUser(); toast("สวัสดี " + S.user.name, "ok");
+      if (afterLogin) { const f = afterLogin; afterLogin = null; f(); }
+    } catch (err) {
+      const known = LS.get("piu.knownUsers", {})[id];
+      if (!err.server && known) { // offline: allow users who logged in on this tablet before
+        S.user = known; LS.set("piu.user", S.user); $("#loginDlg").close(); renderUser(); toast("เข้าสู่ระบบแบบออฟไลน์: " + known.name, "warn");
+      } else { $("#loginErr").textContent = err.message || "เข้าสู่ระบบไม่สำเร็จ"; $("#loginErr").hidden = false; }
+    } finally { $("#loginOk").disabled = false; }
+  }
+  function openSettings() {
+    $("#setUrl").value = API.LS.get(API.K.url, "") || CFG.API_URL || "";
+    $("#setToken").value = API.token();
+    const th = document.documentElement.dataset.theme;
+    $$("#themeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.theme === th));
+    $("#setQueue").textContent = API.queue().length + " รายการ";
+    const errs = API.queue().filter((j) => j.error);
+    $("#setMsg").textContent = errs.length ? `มี ${errs.length} รายการที่เซิร์ฟเวอร์ปฏิเสธ: ${errs[0].error}` : "";
+    $("#setDlg").showModal();
+  }
+  function setTheme(t) { document.documentElement.dataset.theme = t; LS.set("piu.theme", t); $("meta[name=theme-color]").content = t === "light" ? "#eef2f8" : "#0b1220"; }
+
+  // ======================= bootstrap =======================
+  function applyMaster() {
+    const mRows = S.master.filter((m) => m.type === "MODEL" && String(m.active || "Y").toUpperCase() !== "N");
+    if (mRows.length) S.models = mRows.map((m) => ({ code: m.model, short: m.item || m.model, desc: m.criteria || "", docNo: m.note || "" }));
+    if (!S.models.some((m) => m.code === S.model)) S.model = S.models[0].code;
+  }
+  async function loadBootstrap() {
+    try {
+      const b = await API.bootstrap();
+      S.master = b.master || []; S.docs = b.docs || [];
+      applyMaster();
+      if (b.fromCache) toast("ใช้ข้อมูลที่บันทึกไว้ในเครื่อง (ออฟไลน์)", "warn");
+    } catch (e) {
+      toast("โหลดข้อมูลไม่ได้: " + e.message, "ng");
+    }
+    renderModels(); renderLine();
+  }
+
+  function bind() {
+    $("#modelSwitch").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-model]"); if (!b) return;
+      S.model = b.dataset.model; LS.set("piu.model", S.model); renderModels(); S.status = null; renderLine(); refreshStatus().then(renderView);
+    });
+    $("#lineFlow").addEventListener("click", (e) => { const n = e.target.closest("[data-station]"); if (n) openStation(n.dataset.station); });
+    $("#backBtn").onclick = closeStation;
+    $("#prevSt").onclick = () => stepStation(-1);
+    $("#nextSt").onclick = () => stepStation(1);
+    $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); });
+    $("#langSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-lang]"); if (!b) return; S.lang = b.dataset.lang; LS.set("piu.lang", S.lang); renderOws(); });
+    $("#shiftSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-shift]"); if (!b) return; S.shift = b.dataset.shift; renderDaily(); renderStationDots(); });
+    bindList("daily"); bindList("fp");
+    $("#dailySubmit").onclick = () => submitList("daily");
+    $("#fpSubmit").onclick = () => submitList("fp");
+    $("#scanForm").addEventListener("submit", (e) => { e.preventDefault(); doScan($("#scanInput").value); });
+    $$("#scanForm .res").forEach((b) => (b.onclick = () => {
+      S.scanRes = b.dataset.res; $$("#scanForm .res").forEach((x) => x.classList.toggle("active", x === b));
+      const ng = S.scanRes === "NG"; $("#defectChips").hidden = !ng;
+      if (ng) $("#defectChips").innerHTML = defectList().map((d) => `<button type="button">${esc(d)}</button>`).join("");
+      else $("#scanRemark").value = "";
+      $("#scanInput").focus();
+    }));
+    $("#mainNav").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (!b) return; if (b.dataset.view === "line" && S.view === "line" && S.station) closeStation(); else setView(b.dataset.view); });
+    $("#andonBtn").onclick = () => andonTap(S.station);
+    $("#andonStrip").addEventListener("click", (e) => { const b = e.target.closest("[data-andon-st]"); if (b) setView("andon"); });
+    $("#andonGrid").addEventListener("click", (e) => { const b = e.target.closest("[data-andon-st]"); if (b) andonTap(b.dataset.andonSt); });
+    $("#andonCats").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $$("#andonCats button").forEach((x) => x.classList.toggle("sel", x === b)); });
+    $("#andonForm").addEventListener("submit", openAndon);
+    $("#andonCancel").onclick = () => $("#andonDlg").close();
+    $("#planEditBtn").onclick = openPlan;
+    $("#planForm").addEventListener("submit", savePlan);
+    $("#planCancel").onclick = () => $("#planDlg").close();
+    $("#ngFilter").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; S.ngFilter = b.dataset.f; $$("#ngFilter button").forEach((x) => x.classList.toggle("active", x === b)); renderNg(); });
+    $("#ngList").addEventListener("click", (e) => { const li = e.target.closest("[data-ng]"); if (li) openNgDlg(S.status.ngList[Number(li.dataset.ng)]); });
+    $("#ngDefects").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $$("#ngDefects button").forEach((x) => x.classList.toggle("sel", x === b)); $("#ngDefectOther").value = ""; });
+    $$("#ngForm .res").forEach((b) => (b.onclick = () => { ngResult = b.dataset.r; $$("#ngForm .res").forEach((x) => x.classList.toggle("active", x === b)); }));
+    $("#ngForm").addEventListener("submit", saveNg);
+    $("#ngCancel").onclick = () => $("#ngDlg").close();
+    $("#repDate").addEventListener("change", loadReport);
+    $("#repCsv").onclick = exportCsv;
+    $("#repPrint").onclick = () => window.print();
+    $("#docSearch").addEventListener("input", renderDocs);
+    $("#docLang").addEventListener("click", (e) => { const b = e.target.closest("[data-l]"); if (!b) return; S.docLang = b.dataset.l; $$("#docLang button").forEach((x) => x.classList.toggle("active", x === b)); renderDocs(); });
+    $("#defectChips").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $$("#defectChips button").forEach((x) => x.classList.toggle("sel", x === b)); $("#scanRemark").value = b.textContent; $("#scanInput").focus(); });
+    $("#camBtn").onclick = () => (camStream ? stopCam() : startCam());
+    $("#traceForm").addEventListener("submit", (e) => { e.preventDefault(); doTrace($("#traceInput").value); });
+    $("#refreshBtn").onclick = refreshStatus;
+    $("#userPill").onclick = () => (S.user ? openSettings() : openLogin());
+    $("#loginForm").addEventListener("submit", doLogin);
+    $("#loginCancel").onclick = () => $("#loginDlg").close();
+    $("#settingsBtn").onclick = openSettings;
+    $("#queuePill").onclick = openSettings;
+    $("#themeSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-theme]"); if (!b) return; setTheme(b.dataset.theme); $$("#themeSeg button").forEach((x) => x.classList.toggle("active", x === b)); });
+    $("#setSave").onclick = async () => {
+      API.setApi($("#setUrl").value, $("#setToken").value);
+      $("#setDlg").close(); $("#demoBadge").hidden = !API.isDemo();
+      await loadBootstrap(); refreshStatus(); toast("บันทึกการตั้งค่าแล้ว", "ok");
+    };
+    $("#flushBtn").onclick = async () => { const r = await API.flush(); $("#setQueue").textContent = API.queue().length + " รายการ"; $("#setMsg").textContent = `ส่งแล้ว ${r.sent} รายการ${r.lastError ? " · " + r.lastError : ""}`; refreshStatus(); };
+    $("#testBtn").onclick = async () => {
+      const prevUrl = API.LS.get(API.K.url, ""), prevTok = API.token();
+      API.setApi($("#setUrl").value, $("#setToken").value);
+      try { const r = await API.ping(); $("#setMsg").textContent = r.demo ? "โหมด DEMO (ยังไม่ได้ใส่ URL)" : "เชื่อมต่อสำเร็จ ✓ " + (r.sheet || ""); }
+      catch (e) { $("#setMsg").textContent = "เชื่อมต่อไม่ได้: " + e.message; API.setApi(prevUrl, prevTok); }
+    };
+    $("#logoutBtn").onclick = () => { S.user = null; LS.del("piu.user"); renderUser(); $("#setDlg").close(); toast("ออกจากระบบแล้ว"); };
+    window.addEventListener("online", () => { renderNet(); API.flush().then(refreshStatus); });
+    window.addEventListener("offline", renderNet);
+    API.onQueue((n) => { $("#queueCount").textContent = n; $("#queuePill").classList.toggle("has-queue", n > 0); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.station && S.view === "line" && !$("dialog[open]")) closeStation(); });
+  }
+
+  async function init() {
+    setTheme(LS.get("piu.theme", "dark"));
+    $("#lineName").textContent = CFG.LINE_NAME;
+    $("#demoBadge").hidden = !API.isDemo();
+    tick(); setInterval(tick, 1000);
+    renderNet(); renderUser(); bind();
+    await loadBootstrap();
+    await refreshStatus();
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h.includes("/")) { const [m, st] = h.split("/"); if (S.models.some((x) => x.code === m)) { S.model = m; renderModels(); } if (S.stations.some((x) => x.code === st)) openStation(st); }
+    setInterval(() => API.flush(), CFG.FLUSH_INTERVAL_SEC * 1000);
+    setInterval(() => { if (!document.hidden) refreshStatus(); }, 30000);
+    API.flush();
+    if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+  init();
+})();

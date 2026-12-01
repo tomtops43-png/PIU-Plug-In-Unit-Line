@@ -1,0 +1,8 @@
+# Customer data must never be committed to this public repo
+*.xlsx
+*.xls
+*.pdf
+*.csv
+seed/
+data/
+.DS_Store

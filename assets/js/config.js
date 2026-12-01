@@ -1,0 +1,68 @@
+/*
+ * PIU Line Web — client configuration
+ * --------------------------------------------------------------
+ * วาง URL ของ Google Apps Script Web App ที่ Deploy แล้วใน API_URL
+ * (ลงท้ายด้วย /exec). ถ้าเว้นว่าง เว็บจะทำงานแบบ DEMO ด้วยข้อมูลตัวอย่าง
+ *
+ * ห้ามใส่ TOKEN ในไฟล์นี้ เพราะ repo เป็น Public
+ * ให้กรอก TOKEN ที่หน้า "ตั้งค่า" บนแท็บเล็ตแต่ละเครื่องแทน (เก็บใน localStorage)
+ */
+window.PIU_CONFIG = {
+  API_URL: "",
+
+  LINE_NAME: "PIU Line",
+
+  MODELS: [
+    { code: "KSB100DTR48S332-7978-3", short: "KSB100", desc: "63A · Metal box" },
+    { code: "KSB125HD402-8515-2", short: "KSB125", desc: "125A" }
+  ],
+
+  STATIONS: [
+    { code: "ST.01", name_th: "สถานี 1", name_en: "Station 1" },
+    { code: "ST.02", name_th: "สถานี 2", name_en: "Station 2" },
+    { code: "ST.03", name_th: "สถานี 3", name_en: "Station 3" },
+    { code: "ST.04", name_th: "สถานี 4", name_en: "Station 4" },
+    { code: "ST.05", name_th: "สถานี 5", name_en: "Station 5" },
+    { code: "ST.06", name_th: "สถานี 6", name_en: "Station 6" },
+    { code: "ST.07", name_th: "สถานี 7 · ทดสอบ", name_en: "Station 7 · Test" }
+  ],
+
+  // กะทำงาน: start = เวลาเริ่มกะ (ใช้เลือกกะอัตโนมัติ)
+  SHIFTS: [
+    { code: "D", name: "กะเช้า", start: "08:00" },
+    { code: "N", name: "กะดึก", start: "20:00" }
+  ],
+
+  // อาการเสียเริ่มต้น (เพิ่ม/แก้ได้ในชีต Master: Type = DEFECT)
+  DEFECTS: ["Torque ไม่ถึง / สกรูหลวม", "ไม่มีมาร์คสี", "ต่อสายผิดตำแหน่ง / สลับสาย", "สายหลุด / หางปลาไม่เต็มขั้ว",
+            "ชิ้นส่วนผิด / ขาด", "Pilot light ไม่ติด", "ทดสอบไม่ผ่าน Ground", "ทดสอบไม่ผ่าน IR", "ทดสอบไม่ผ่าน Hi-pot",
+            "ทดสอบไม่ผ่าน Load", "ชิ้นงานเสียหาย / รอยขีดข่วน"],
+
+  // สาเหตุ Andon (เพิ่ม/แก้ได้ในชีต Master: Type = ANDON)
+  ANDON_CATEGORIES: ["ขาดวัสดุ / ชิ้นส่วน", "เครื่องมือ / เครื่องจักรเสีย", "ปัญหาคุณภาพ", "ตู้ทดสอบมีปัญหา", "รอหัวหน้า / ช่าง", "ความปลอดภัย", "อื่น ๆ"],
+
+  // ส่งคิวที่ค้างทุกกี่วินาที เมื่อออนไลน์
+  FLUSH_INTERVAL_SEC: 20
+};
+
+/*
+ * ข้อมูลตัวอย่างสำหรับโหมด DEMO เท่านั้น (ไม่ใช่สเปคจริง)
+ * ข้อมูลจริงอยู่ในชีต Master / DocIndex บน Google Sheets
+ */
+window.PIU_DEMO = {
+  users: [
+    { empId: "1001", name: "พนักงานตัวอย่าง", role: "Operator" },
+    { empId: "9001", name: "หัวหน้าไลน์ตัวอย่าง", role: "Leader" }
+  ],
+  // โครงเดียวกับชีต Master: type, model, station, step, item, criteria, inputType, min, max, unit, note
+  master: [
+    { type: "DAILY", model: "*", station: "*", step: 1, item: "พื้นที่ทำงานสะอาด เป็นระเบียบ (ตัวอย่าง)", inputType: "OKNG" },
+    { type: "DAILY", model: "*", station: "*", step: 2, item: "OWS ฉบับล่าสุดอยู่ที่สถานี (ตัวอย่าง)", inputType: "OKNG" },
+    { type: "DAILY", model: "*", station: "*", step: 3, item: "เครื่องมือพร้อมใช้ สติกเกอร์สอบเทียบไม่หมดอายุ (ตัวอย่าง)", inputType: "OKNG" },
+    { type: "DAILY", model: "*", station: "*", step: 4, item: "ทดสอบตู้ด้วยชิ้นงานตัวอย่าง OK/NG (ตัวอย่าง)", inputType: "OKNG" },
+    { type: "FP", model: "*", station: "*", step: "P", item: "ตรวจชิ้นส่วน / เครื่องมือ ให้ถูกต้องตาม OWS", criteria: "P/N ตรงตาม OWS (ตัวอย่าง)", inputType: "OKNG" },
+    { type: "FP", model: "*", station: "*", step: 1, item: "ขันสกรูตามค่า Torque (ตัวอย่าง)", criteria: "ค่าตัวอย่าง 1.0–2.0", inputType: "NUMBER", min: 1.0, max: 2.0, unit: "N·m" },
+    { type: "FP", model: "*", station: "*", step: 2, item: "มาร์คหัวน็อตหลังขัน (ตัวอย่าง)", criteria: "มีมาร์คครบทุกจุด", inputType: "OKNG" }
+  ],
+  docs: []
+};

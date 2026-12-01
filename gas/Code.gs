@@ -1,0 +1,482 @@
+/**
+ * PIU Line Web — Google Apps Script backend
+ * ---------------------------------------------------------------
+ * Database : the Google Sheet this script is bound to
+ * Sheets   : Master, DocIndex, Users, DailyCheck, FirstPiece, Traceability,
+ *            NGLog, Downtime, Plan
+ * Deploy   : Deploy > New deployment > Web app
+ *            Execute as: Me   |   Who has access: Anyone
+ * Security : every request must carry the token stored in
+ *            Script Properties (key API_TOKEN). Run initToken() once.
+ *
+ * GET  ?action=ping|bootstrap|login|status|report|export|trace&token=...
+ * POST {token, action:"submit", kind, clientId, createdAt, data}
+ *      kind = daily | fp | trace | ng | plan | andon_open | andon_close
+ */
+
+var TZ = 'Asia/Bangkok';
+
+var SHEETS = {
+  Master:       ['Type', 'Model', 'Station', 'Step', 'Item', 'Criteria', 'InputType', 'Min', 'Max', 'Unit', 'Note', 'Active'],
+  DocIndex:     ['Model', 'Station', 'Lang', 'DocType', 'DocNo', 'Rev', 'Url', 'UpdatedAt', 'Active'],
+  Users:        ['EmpID', 'Name', 'Role', 'Active'],
+  DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
+  FirstPiece:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'Station', 'Serial', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Min', 'Max', 'Unit', 'Result', 'Remark', 'Overall', 'ClientId'],
+  Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId'],
+  NGLog:        ['Timestamp', 'Date', 'Time', 'Serial', 'Model', 'Station', 'Defect', 'Cause', 'Action', 'Result', 'EmpID', 'Name', 'ClientId'],
+  Downtime:     ['Id', 'Date', 'Start', 'End', 'Minutes', 'Model', 'Station', 'Category', 'Detail', 'OpenedBy', 'ClosedBy', 'Status', 'ClientId'],
+  Plan:         ['Timestamp', 'Date', 'Shift', 'Model', 'Target', 'PerHour', 'Start', 'End', 'EmpID', 'Name', 'ClientId']
+};
+
+var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07'];
+
+// =============================================================
+// HTTP entry points
+// =============================================================
+function doGet(e) {
+  try {
+    var p = (e && e.parameter) || {};
+    checkToken_(p.token);
+    switch (p.action) {
+      case 'ping':      return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), time: now_().iso });
+      case 'bootstrap': return json_(bootstrap_());
+      case 'login':     return json_(login_(p.empId));
+      case 'status':    return json_(status_(p.model));
+      case 'report':    return json_(status_(p.model, p.date, true));
+      case 'export':    return json_(exportRows_(p.date || now_().date, p.model));
+      case 'trace':     return json_(trace_(p.serial));
+      default:          return json_({ ok: false, error: 'Unknown action' });
+    }
+  } catch (err) {
+    return json_({ ok: false, error: String(err.message || err) });
+  }
+}
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    checkToken_(body.token);
+    if (body.action !== 'submit') throw new Error('Unknown action');
+    if (!body.clientId) throw new Error('Missing clientId');
+    lock.waitLock(20000);
+    var kind = body.kind;
+    var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime' };
+    var target = TARGET[kind];
+    if (!target) throw new Error('Unknown kind');
+    if (kind !== 'andon_close' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
+    var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_ };
+    var res = SAVE[kind](body);
+    return json_(res);
+  } catch (err) {
+    return json_({ ok: false, error: String(err.message || err) });
+  } finally {
+    try { lock.releaseLock(); } catch (x) {}
+  }
+}
+
+// =============================================================
+// Reads
+// =============================================================
+function bootstrap_() {
+  var master = rows_('Master')
+    .filter(function (r) { return String(r.Active || 'Y').toUpperCase() !== 'N'; })
+    .map(function (r) {
+      return { type: String(r.Type).toUpperCase(), model: str_(r.Model) || '*', station: str_(r.Station) || '*', step: str_(r.Step),
+               item: str_(r.Item), criteria: str_(r.Criteria), inputType: (str_(r.InputType) || 'OKNG').toUpperCase(),
+               min: r.Min === '' ? '' : Number(r.Min), max: r.Max === '' ? '' : Number(r.Max), unit: str_(r.Unit), note: str_(r.Note), active: str_(r.Active) };
+    });
+  var docs = rows_('DocIndex').map(function (r) {
+    return { model: str_(r.Model) || '*', station: str_(r.Station) || '*', lang: str_(r.Lang).toUpperCase(), docType: str_(r.DocType) || 'OWS',
+             docNo: str_(r.DocNo), rev: str_(r.Rev), url: str_(r.Url), updatedAt: fmtDate_(r.UpdatedAt), active: str_(r.Active) };
+  });
+  return { ok: true, master: master, docs: docs, serverTime: now_().iso };
+}
+
+function login_(empId) {
+  var u = findUser_(empId);
+  if (!u) return { ok: false, error: 'ไม่พบรหัสพนักงาน ' + empId + ' หรือถูกปิดใช้งาน' };
+  return { ok: true, user: u };
+}
+
+function status_(model, date, full) {
+  var today = date || now_().date;
+  var stations = {};
+  STATIONS.forEach(function (s) { stations[s] = { ok: 0, ng: 0, last: null, fp: null, andon: null }; });
+
+  var tr = tailRows_('Traceability', 8000).filter(function (r) { return fmtDate_(r.Date) === today && (!model || str_(r.Model) === model); });
+  tr.forEach(function (r) {
+    var s = stations[str_(r.Station)]; if (!s) return;
+    if (str_(r.Result) === 'NG') s.ng++; else s.ok++;
+    s.last = { serial: str_(r.Serial), time: fmtTime_(r.Time), result: str_(r.Result), name: str_(r.Name) };
+  });
+
+  var fpRows = {};
+  tailRows_('FirstPiece', 4000).forEach(function (r) {
+    if (fmtDate_(r.Date) !== today || str_(r.Model) !== model) return;
+    var s = stations[str_(r.Station)]; if (!s) return;
+    s.fp = { result: str_(r.Overall), time: fmtTime_(r.Time), name: str_(r.Name), serial: str_(r.Serial) };
+    if (full && str_(r.Result) !== 'OK') (fpRows[str_(r.Station)] = fpRows[str_(r.Station)] || []).push(str_(r.Step) + ' ' + str_(r.Item) + ' = ' + str_(r.Value));
+  });
+
+  var daily = {};
+  tailRows_('DailyCheck', 4000).forEach(function (r) {
+    if (fmtDate_(r.Date) !== today) return;
+    var sh = str_(r.Shift);
+    var d = daily[sh];
+    if (!d || d.id !== str_(r.ClientId)) d = daily[sh] = { id: str_(r.ClientId), time: fmtTime_(r.Time), name: str_(r.Name), ng: 0, ngItems: [] };
+    if (str_(r.Result) === 'NG') { d.ng++; d.ngItems.push(str_(r.Step) + '. ' + str_(r.Item) + (str_(r.Remark) ? ' (' + str_(r.Remark) + ')' : '')); }
+  });
+  Object.keys(daily).forEach(function (k) { delete daily[k].id; if (!full) delete daily[k].ngItems; });
+
+  // Andon / downtime
+  var andon = [], downtimeMin = 0, downtimeList = [];
+  rows_('Downtime').forEach(function (r) {
+    var open = str_(r.Status) !== 'CLOSED';
+    if (model && str_(r.Model) && str_(r.Model) !== model) return;
+    var item = { id: str_(r.Id), station: str_(r.Station), category: str_(r.Category), detail: str_(r.Detail), date: fmtDate_(r.Date),
+                 start: fmtTime_(r.Start), end: fmtTime_(r.End), minutes: Number(r.Minutes) || 0, by: str_(r.OpenedBy), closedBy: str_(r.ClosedBy) };
+    if (open) { andon.push(item); if (stations[item.station]) stations[item.station].andon = item; }
+    if (item.date === today) { downtimeMin += item.minutes; downtimeList.push(item); }
+  });
+
+  // hourly output at the last station + plan
+  var first = STATIONS[0], last = STATIONS[STATIONS.length - 1];
+  var hourly = {};
+  var input = {}, out = {}, ngSerials = {}, ngCount = 0, ngList = [];
+  tr.forEach(function (r) {
+    var s = str_(r.Serial);
+    if (str_(r.Station) === first) input[s] = 1;
+    if (str_(r.Station) === last && str_(r.Result) === 'OK' && !out[s]) { out[s] = 1; var h = fmtTime_(r.Time).slice(0, 2); hourly[h] = (hourly[h] || 0) + 1; }
+    if (str_(r.Result) === 'NG') { ngSerials[s] = 1; ngCount++; ngList.push({ time: fmtTime_(r.Time), serial: s, station: str_(r.Station), remark: str_(r.Remark), name: str_(r.Name) }); }
+  });
+  var repairs = {};
+  rows_('NGLog').forEach(function (r) {
+    if (fmtDate_(r.Date) !== today) return;
+    repairs[str_(r.Serial) + '|' + str_(r.Station)] = { result: str_(r.Result), defect: str_(r.Defect), action: str_(r.Action), time: fmtTime_(r.Time), name: str_(r.Name) };
+  });
+  ngList.forEach(function (n) { n.repair = repairs[n.serial + '|' + n.station] || null; });
+  var defects = {};
+  rows_('NGLog').forEach(function (r) { if (fmtDate_(r.Date) === today && (!model || str_(r.Model) === model)) defects[str_(r.Defect)] = (defects[str_(r.Defect)] || 0) + 1; });
+  ngList.forEach(function (n) { if (!n.repair) { var k = n.remark || 'ยังไม่ระบุ'; defects[k] = (defects[k] || 0) + 1; } });
+
+  var plan = null;
+  rows_('Plan').forEach(function (r) { if (fmtDate_(r.Date) === today && str_(r.Model) === model) plan = { shift: str_(r.Shift), target: Number(r.Target) || 0, perHour: Number(r.PerHour) || 0, start: fmtTime_(r.Start), end: fmtTime_(r.End), by: str_(r.Name) }; });
+
+  var outKeys = Object.keys(out);
+  var good = outKeys.filter(function (s) { return !ngSerials[s]; }).length;
+  var feed = tr.slice(-40).reverse().map(function (r) {
+    return { time: fmtTime_(r.Time), serial: str_(r.Serial), station: str_(r.Station), result: str_(r.Result), name: str_(r.Name), remark: str_(r.Remark) };
+  });
+  var res = {
+    ok: true, date: today, stations: stations, daily: daily, feed: feed, andon: andon, hourly: hourly, plan: plan,
+    ngList: ngList.reverse(), defects: defects, downtime: { minutes: downtimeMin, list: downtimeList },
+    kpi: { input: Object.keys(input).length, output: outKeys.length, ng: ngCount, fpy: outKeys.length ? Math.round(100 * good / outKeys.length) : null }
+  };
+  if (full) res.fpNg = fpRows;
+  return res;
+}
+
+function exportRows_(date, model) {
+  var rows = rows_('Traceability').filter(function (r) { return fmtDate_(r.Date) === date && (!model || str_(r.Model) === model); }).map(function (r) {
+    return [fmtDate_(r.Date), fmtTime_(r.Time), str_(r.Shift), str_(r.Serial), str_(r.Model), str_(r.Station), str_(r.Result), str_(r.EmpID), str_(r.Name), str_(r.Remark), str_(r.Warning)];
+  });
+  return { ok: true, header: ['Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning'], rows: rows };
+}
+
+function trace_(serial) {
+  serial = String(serial || '').trim().toUpperCase();
+  if (!serial) return { ok: true, rows: [] };
+  var rows = rows_('Traceability').filter(function (r) { return str_(r.Serial).toUpperCase() === serial; }).map(function (r) {
+    return { date: fmtDate_(r.Date), time: fmtTime_(r.Time), serial: str_(r.Serial), model: str_(r.Model), station: str_(r.Station),
+             result: str_(r.Result), empId: str_(r.EmpID), name: str_(r.Name), remark: str_(r.Remark), warning: str_(r.Warning) };
+  });
+  return { ok: true, rows: rows };
+}
+
+// =============================================================
+// Writes (server-side validation)
+// =============================================================
+function saveTrace_(body) {
+  var d = body.data || {};
+  var serial = String(d.serial || '').trim().toUpperCase();
+  if (!serial) throw new Error('ไม่มี Serial');
+  if (STATIONS.indexOf(d.station) < 0) throw new Error('สถานีไม่ถูกต้อง: ' + d.station);
+  if (['OK', 'NG'].indexOf(d.result) < 0) throw new Error('ผลต้องเป็น OK หรือ NG');
+  if (d.result === 'NG' && !String(d.remark || '').trim()) throw new Error('งาน NG ต้องระบุอาการ');
+  var user = requireUser_(d.empId);
+  checkModel_(d.model);
+
+  var prev = rows_('Traceability').filter(function (r) { return str_(r.Serial).toUpperCase() === serial; });
+  var warnings = [];
+  if (prev.some(function (r) { return str_(r.Station) === d.station && str_(r.Result) === 'OK'; })) warnings.push('Serial นี้เคยผ่าน ' + d.station + ' แล้ว');
+  var idx = STATIONS.indexOf(d.station);
+  if (idx > 0) {
+    var need = STATIONS[idx - 1];
+    if (!prev.some(function (r) { return str_(r.Station) === need && str_(r.Result) === 'OK'; })) warnings.push('ยังไม่พบบันทึกผ่าน ' + need);
+  }
+  if (prev.length && str_(prev[0].Model) && str_(prev[0].Model) !== d.model) warnings.push('รุ่นไม่ตรงกับที่เคยบันทึก (' + str_(prev[0].Model) + ')');
+
+  var t = when_(body.createdAt);
+  append_('Traceability', [[t.iso, t.date, t.time, str_(d.shift), serial, d.model, d.station, d.result, user.empId, user.name, str_(d.remark), warnings.join(' | '), body.clientId]]);
+  return { ok: true, warnings: warnings };
+}
+
+function saveDaily_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  var master = rows_('Master').filter(function (r) { return String(r.Type).toUpperCase() === 'DAILY' && String(r.Active || 'Y').toUpperCase() !== 'N'; });
+  var items = d.items || [];
+  if (!items.length) throw new Error('ไม่มีรายการตรวจ');
+  var t = when_(body.createdAt);
+  var out = items.map(function (x) {
+    var m = master.filter(function (r) { return str_(r.Step) === str_(x.step); })[0];
+    var result = m ? evaluate_(m, x.value) : (x.value === 'NG' ? 'NG' : x.value === 'OK' ? 'OK' : '');
+    if (result === 'NG' && !String(x.remark || '').trim()) throw new Error('ข้อ ' + x.step + ' NG ต้องระบุอาการ');
+    return [t.iso, t.date, t.time, str_(d.shift), str_(d.model), user.empId, user.name, str_(x.step), m ? str_(m.Item) : str_(x.item), str_(x.value), result, str_(x.remark), body.clientId];
+  });
+  append_('DailyCheck', out);
+  var ng = out.filter(function (r) { return r[10] === 'NG'; }).length;
+  return { ok: true, overall: ng ? 'NG' : 'OK', ng: ng, warnings: [] };
+}
+
+function saveFp_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  checkModel_(d.model);
+  if (STATIONS.indexOf(d.station) < 0) throw new Error('สถานีไม่ถูกต้อง');
+  var serial = String(d.serial || '').trim().toUpperCase();
+  if (!serial) throw new Error('ไม่มี Serial ของชิ้นงานแรก');
+  var master = rows_('Master').filter(function (r) {
+    return String(r.Type).toUpperCase() === 'FP' && String(r.Active || 'Y').toUpperCase() !== 'N' &&
+      matches_(r.Model, d.model) && matches_(r.Station, d.station);
+  });
+  var t = when_(body.createdAt);
+  var rows = (d.items || []).map(function (x) {
+    // spec comes from the Master sheet, never from the tablet
+    var m = master.filter(function (r) { return str_(r.Step) === str_(x.step) && str_(r.Item) === str_(x.item); })[0] ||
+            master.filter(function (r) { return str_(r.Step) === str_(x.step); })[0];
+    var result = m ? evaluate_(m, x.value) : '';
+    if (!m) result = 'NG';
+    return { m: m, x: x, result: result };
+  });
+  if (!rows.length) throw new Error('ไม่มีรายการตรวจ');
+  var overall = rows.some(function (r) { return r.result !== 'OK'; }) ? 'NG' : 'OK';
+  append_('FirstPiece', rows.map(function (r) {
+    var m = r.m || {};
+    return [t.iso, t.date, t.time, str_(d.shift), d.model, d.station, serial, user.empId, user.name, str_(r.x.step),
+            m.Item ? str_(m.Item) : str_(r.x.item), str_(r.x.value), m.Min === undefined ? '' : m.Min, m.Max === undefined ? '' : m.Max,
+            str_(m.Unit), r.result || 'NG', str_(r.x.remark) || (r.m ? '' : 'ไม่พบหัวข้อใน Master'), overall, body.clientId];
+  }));
+  return { ok: true, overall: overall, warnings: [] };
+}
+
+function saveNg_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  var serial = String(d.serial || '').trim().toUpperCase();
+  if (!serial) throw new Error('ไม่มี Serial');
+  if (!str_(d.defect)) throw new Error('เลือกอาการเสีย');
+  if (['REPAIRED', 'SCRAP', 'HOLD'].indexOf(d.result) < 0) throw new Error('ผลการซ่อมไม่ถูกต้อง');
+  var t = when_(body.createdAt);
+  append_('NGLog', [[t.iso, t.date, t.time, serial, str_(d.model), str_(d.station), str_(d.defect), str_(d.cause), str_(d.action), d.result, user.empId, user.name, body.clientId]]);
+  return { ok: true, warnings: [] };
+}
+
+function savePlan_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  checkModel_(d.model);
+  var target = Number(d.target);
+  if (!(target > 0)) throw new Error('เป้าผลิตต้องมากกว่า 0');
+  var t = when_(body.createdAt);
+  append_('Plan', [[t.iso, str_(d.date) || t.date, str_(d.shift), d.model, target, Number(d.perHour) || '', str_(d.start), str_(d.end), user.empId, user.name, body.clientId]]);
+  return { ok: true, warnings: [] };
+}
+
+function andonOpen_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  if (STATIONS.indexOf(d.station) < 0) throw new Error('สถานีไม่ถูกต้อง');
+  if (!str_(d.category)) throw new Error('เลือกสาเหตุ');
+  var open = rows_('Downtime').filter(function (r) { return str_(r.Station) === d.station && str_(r.Status) !== 'CLOSED'; });
+  if (open.length) return { ok: true, warnings: ['สถานีนี้มี Andon เปิดอยู่แล้ว'], id: str_(open[0].Id) };
+  var t = when_(body.createdAt);
+  append_('Downtime', [[str_(d.id) || body.clientId, t.date, t.time, '', '', str_(d.model), d.station, str_(d.category), str_(d.detail), user.name, '', 'OPEN', body.clientId]]);
+  return { ok: true, warnings: [], id: str_(d.id) || body.clientId };
+}
+
+function andonClose_(body) {
+  var d = body.data || {};
+  var user = requireUser_(d.empId);
+  var sh = sheet_('Downtime'), v = sh.getDataRange().getValues(), h = SHEETS.Downtime;
+  var t = when_(body.createdAt);
+  for (var i = v.length - 1; i >= 1; i--) {
+    var idMatch = d.id && str_(v[i][0]) === str_(d.id);
+    var stMatch = !d.id && str_(v[i][6]) === d.station && str_(v[i][11]) !== 'CLOSED';
+    if (!idMatch && !stMatch) continue;
+    if (str_(v[i][11]) === 'CLOSED') return { ok: true, warnings: [], duplicate: true };
+    var startDate = fmtDate_(v[i][1]), startTime = fmtTime_(v[i][2]);
+    var start = new Date(startDate + 'T' + startTime + ':00+07:00');
+    var end = new Date(body.createdAt || Date.now());
+    var minutes = Math.max(0, Math.round((end - start) / 60000));
+    sh.getRange(i + 1, h.indexOf('End') + 1, 1, 2).setValues([[t.time, minutes]]);
+    sh.getRange(i + 1, h.indexOf('ClosedBy') + 1, 1, 2).setValues([[user.name + (str_(d.detail) ? ' · ' + str_(d.detail) : ''), 'CLOSED']]);
+    return { ok: true, warnings: [], minutes: minutes };
+  }
+  return { ok: true, warnings: ['ไม่พบ Andon ที่เปิดอยู่'] };
+}
+
+function evaluate_(m, value) {
+  var type = (str_(m.InputType) || 'OKNG').toUpperCase();
+  if (type === 'NUMBER') {
+    if (value === '' || value === null || value === undefined || isNaN(Number(value))) return 'NG';
+    var n = Number(value);
+    if (m.Min !== '' && m.Min !== null && n < Number(m.Min)) return 'NG';
+    if (m.Max !== '' && m.Max !== null && n > Number(m.Max)) return 'NG';
+    return 'OK';
+  }
+  return value === 'OK' ? 'OK' : 'NG';
+}
+
+// =============================================================
+// Helpers
+// =============================================================
+function checkToken_(tok) {
+  var want = PropertiesService.getScriptProperties().getProperty('API_TOKEN');
+  if (!want) throw new Error('ยังไม่ได้ตั้ง API_TOKEN (รัน initToken ใน Apps Script)');
+  if (String(tok || '') !== want) throw new Error('Token ไม่ถูกต้อง');
+}
+function findUser_(empId) {
+  empId = String(empId || '').trim();
+  if (!empId) return null;
+  var r = rows_('Users').filter(function (u) { return str_(u.EmpID) === empId && String(u.Active || 'Y').toUpperCase() !== 'N'; })[0];
+  return r ? { empId: str_(r.EmpID), name: str_(r.Name), role: str_(r.Role) } : null;
+}
+function requireUser_(empId) {
+  var u = findUser_(empId);
+  if (!u) throw new Error('ผู้ใช้ ' + empId + ' ไม่มีสิทธิ์บันทึก');
+  return u;
+}
+function checkModel_(model) {
+  var models = rows_('Master').filter(function (r) { return String(r.Type).toUpperCase() === 'MODEL'; }).map(function (r) { return str_(r.Model); });
+  if (models.length && models.indexOf(model) < 0) throw new Error('ไม่รู้จักรุ่น ' + model);
+}
+function matches_(v, want) { v = str_(v); return !v || v === '*' || v === want; }
+function str_(v) { return v === null || v === undefined ? '' : (v instanceof Date ? fmtDate_(v) : String(v).trim()); }
+
+function sheet_(name) {
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(name);
+  if (!sh) throw new Error('ไม่พบชีต ' + name + ' (รัน setupSheets ก่อน)');
+  return sh;
+}
+function rows_(name) {
+  var sh = sheet_(name);
+  var v = sh.getDataRange().getValues();
+  if (v.length < 2) return [];
+  var h = v[0].map(String);
+  return v.slice(1).filter(function (r) { return r.join('') !== ''; }).map(function (r) {
+    var o = {}; h.forEach(function (k, i) { o[k] = r[i]; }); return o;
+  });
+}
+function tailRows_(name, n) {
+  var sh = sheet_(name), last = sh.getLastRow();
+  if (last < 2) return [];
+  var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var start = Math.max(2, last - n + 1);
+  return sh.getRange(start, 1, last - start + 1, h.length).getValues().map(function (r) {
+    var o = {}; h.forEach(function (k, i) { o[k] = r[i]; }); return o;
+  });
+}
+function append_(name, rows) {
+  var sh = sheet_(name);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+}
+function alreadySaved_(name, clientId) {
+  var sh = sheet_(name);
+  var col = SHEETS[name].indexOf('ClientId') + 1;
+  if (sh.getLastRow() < 2) return false;
+  return !!sh.getRange(2, col, sh.getLastRow() - 1, 1).createTextFinder(clientId).matchEntireCell(true).findNext();
+}
+function now_() { return when_(null); }
+function when_(iso) {
+  var d = iso ? new Date(iso) : new Date();
+  if (isNaN(d.getTime()) || d.getTime() > Date.now() + 5 * 60000) d = new Date(); // ignore bad/future client clocks
+  return { iso: Utilities.formatDate(d, TZ, "yyyy-MM-dd'T'HH:mm:ss"), date: Utilities.formatDate(d, TZ, 'yyyy-MM-dd'), time: Utilities.formatDate(d, TZ, 'HH:mm') };
+}
+function fmtDate_(v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd') : String(v || '').slice(0, 10); }
+function fmtTime_(v) { return v instanceof Date ? Utilities.formatDate(v, TZ, 'HH:mm') : String(v || '').slice(0, 5); }
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+// =============================================================
+// One-time setup (run from the Apps Script editor)
+// =============================================================
+
+/** Creates any missing sheets with headers. Safe to run again: existing data is kept. */
+function setupSheets() {
+  var ss = SpreadsheetApp.getActive();
+  Object.keys(SHEETS).forEach(function (name) {
+    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    var h = SHEETS[name];
+    if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, h.length).setValues([h]);
+    sh.getRange(1, 1, 1, h.length).setFontWeight('bold').setBackground('#0b1426').setFontColor('#e8eefb');
+    sh.setFrozenRows(1);
+    // keep dates/times/codes as plain text so Sheets does not convert them
+    ['Date', 'Time', 'Step', 'EmpID', 'Serial', 'Rev', 'ClientId', 'Timestamp', 'Station', 'Start', 'End', 'Id'].forEach(function (col) {
+      var i = h.indexOf(col);
+      if (i >= 0) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
+    });
+  });
+  var tmp = ss.getSheetByName('Sheet1') || ss.getSheetByName('แผ่น1');
+  if (tmp && tmp.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(tmp);
+  SpreadsheetApp.getUi && Logger.log('Sheets ready');
+}
+
+/**
+ * Fills DocIndex from a Google Drive folder of OWS PDFs.
+ * File names must look like:  OWS_<Model>_<ST.0x>_<TH|EN>_<Rev>.pdf
+ *   e.g. OWS_KSB100DTR48S332-7978-3_ST.01_TH_Rev0.pdf
+ * Put the folder ID (from the folder URL) in Script Properties as OWS_FOLDER_ID,
+ * or edit the line below, then run syncDocIndex. Existing rows with the same
+ * Model/Station/Lang/Rev are updated, new files are added.
+ * SHARE_LINK = true makes each file "anyone with the link can view" so tablets
+ * that are not signed in to Google can still open the OWS.
+ */
+function syncDocIndex() {
+  var SHARE_LINK = true;
+  var folderId = PropertiesService.getScriptProperties().getProperty('OWS_FOLDER_ID') || '';
+  if (!folderId) throw new Error('ใส่ OWS_FOLDER_ID ใน Script Properties ก่อน');
+  var docNo = {};
+  rows_('Master').forEach(function (r) { if (String(r.Type).toUpperCase() === 'MODEL') docNo[str_(r.Model)] = str_(r.Note); });
+  var sh = sheet_('DocIndex');
+  var data = sh.getDataRange().getValues();
+  var key = function (m, s, l, rev) { return [m, s, l, rev].join('|'); };
+  var index = {};
+  for (var i = 1; i < data.length; i++) index[key(data[i][0], data[i][1], data[i][2], data[i][5])] = i + 1;
+  var files = DriveApp.getFolderById(folderId).getFiles();
+  var added = 0, updated = 0;
+  while (files.hasNext()) {
+    var f = files.next();
+    var m = f.getName().match(/^OWS_(.+)_(ST\.\d{2})_(TH|EN)_(Rev[\w.]+)\.pdf$/i);
+    if (!m) continue;
+    if (SHARE_LINK) { try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {} }
+    var row = [m[1], m[2], m[3].toUpperCase(), 'OWS', docNo[m[1]] || '', m[4], f.getUrl(), Utilities.formatDate(f.getLastUpdated(), TZ, 'yyyy-MM-dd HH:mm'), 'Y'];
+    var k = key(row[0], row[1], row[2], row[5]);
+    if (index[k]) { sh.getRange(index[k], 1, 1, row.length).setValues([row]); updated++; }
+    else { sh.appendRow(row); index[k] = sh.getLastRow(); added++; }
+  }
+  Logger.log('DocIndex: added ' + added + ', updated ' + updated);
+}
+
+/** Creates a random API_TOKEN (once) and prints it to the log. */
+function initToken() {
+  var props = PropertiesService.getScriptProperties();
+  var tok = props.getProperty('API_TOKEN');
+  if (!tok) {
+    tok = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+    props.setProperty('API_TOKEN', tok);
+  }
+  Logger.log('API_TOKEN = ' + tok);
+  return tok;
+}
