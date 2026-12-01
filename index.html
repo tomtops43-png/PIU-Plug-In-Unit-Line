@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="th" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PIU Line</title>
+  <meta name="description" content="PIU (Plug-In Unit) assembly line: OWS viewer, daily check, first piece and serial traceability">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/img/icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <!-- ============ TOP BAR ============ -->
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/img/icon.svg" alt="" class="brand-logo">
+      <div>
+        <div class="brand-title"><span id="lineName">PIU Line</span> <span class="brand-sub">Plug-In Unit Assembly</span></div>
+        <div class="brand-meta"><span id="clock">--:--:--</span> · <span id="dateText">-</span> · กะ <span id="shiftText">-</span></div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="demoBadge" class="pill pill-warn" hidden>DEMO</span>
+      <button class="pill" id="netPill" title="สถานะเครือข่าย"><span class="dot"></span><span id="netText">ออนไลน์</span></button>
+      <button class="pill" id="queuePill" title="รายการรอส่ง"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg><span id="queueCount">0</span></button>
+      <button class="pill user-pill" id="userPill"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span id="userText">เข้าสู่ระบบ</span></button>
+      <button class="icon-btn" id="settingsBtn" title="ตั้งค่า"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ LINE OVERVIEW ============ -->
+    <section id="view-line" class="view active">
+      <div class="line-head">
+        <div>
+          <h1>ภาพรวมไลน์ประกอบ <span class="en">Line overview</span></h1>
+          <p class="muted">แตะสถานีเพื่อเปิด OWS, ใบตรวจเช็คประจำวัน, First Piece และสแกน Serial</p>
+        </div>
+        <div class="model-switch" id="modelSwitch" role="tablist" aria-label="เลือกรุ่น"></div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-label">เข้าไลน์วันนี้ <span class="en">Input</span></div><div class="kpi-val" id="kpiIn">0</div><div class="kpi-foot">สแกนที่ ST.01</div></div>
+        <div class="kpi"><div class="kpi-label">ผลิตเสร็จ <span class="en">Output</span></div><div class="kpi-val ok" id="kpiOut">0</div><div class="kpi-foot">ผ่าน ST.07</div></div>
+        <div class="kpi"><div class="kpi-label">งานเสีย <span class="en">NG</span></div><div class="kpi-val ng" id="kpiNg">0</div><div class="kpi-foot">ทุกสถานี</div></div>
+        <div class="kpi"><div class="kpi-label">FPY</div><div class="kpi-val" id="kpiFpy">–</div><div class="kpi-bar"><span id="kpiFpyBar"></span></div></div>
+        <div class="kpi"><div class="kpi-label">ความพร้อมไลน์ <span class="en">Readiness</span></div><div class="kpi-val" id="kpiReady">0/7</div><div class="kpi-foot">Daily + First Piece ครบ</div></div>
+      </div>
+
+      <div class="line-board">
+        <div class="board-title">
+          <span class="flow-label">INPUT</span>
+          <span class="board-model" id="boardModel">-</span>
+          <span class="flow-label">OUTPUT</span>
+        </div>
+        <div class="line-flow" id="lineFlow"></div>
+        <div class="legend">
+          <span><i class="lg lg-ok"></i>พร้อมผลิต</span>
+          <span><i class="lg lg-warn"></i>ยังตรวจไม่ครบ</span>
+          <span><i class="lg lg-ng"></i>พบ NG</span>
+          <span><i class="lg lg-idle"></i>ยังไม่เริ่ม</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>ค้นประวัติ Serial <span class="en">Traceability</span></h3></div>
+          <form id="traceForm" class="row">
+            <input id="traceInput" class="input mono" placeholder="สแกนหรือพิมพ์ Serial / QR" autocomplete="off">
+            <button class="btn btn-primary" type="submit">ค้นหา</button>
+          </form>
+          <div id="traceResult" class="timeline"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>ความเคลื่อนไหวล่าสุด <span class="en">Live feed</span></h3><button class="link" id="refreshBtn">รีเฟรช</button></div>
+          <ul id="feed" class="feed"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ STATION ============ -->
+    <section id="view-station" class="view">
+      <div class="station-head">
+        <button class="btn btn-ghost" id="backBtn"><svg viewBox="0 0 24 24" class="ico"><path d="M15 6l-6 6 6 6"/></svg>ไลน์</button>
+        <div class="station-title">
+          <div class="station-code" id="stCode">ST.01</div>
+          <div>
+            <div class="station-name" id="stName">-</div>
+            <div class="muted mono" id="stModel">-</div>
+          </div>
+        </div>
+        <div class="station-nav">
+          <button class="icon-btn" id="prevSt" title="สถานีก่อนหน้า"><svg viewBox="0 0 24 24" class="ico"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <button class="icon-btn" id="nextSt" title="สถานีถัดไป"><svg viewBox="0 0 24 24" class="ico"><path d="M9 6l6 6-6 6"/></svg></button>
+        </div>
+      </div>
+
+      <nav class="tabs" id="tabs">
+        <button data-tab="ows" class="active"><svg viewBox="0 0 24 24" class="ico"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>OWS</button>
+        <button data-tab="daily"><svg viewBox="0 0 24 24" class="ico"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg>Daily Check<span class="tab-dot" id="dotDaily"></span></button>
+        <button data-tab="fp"><svg viewBox="0 0 24 24" class="ico"><path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z"/></svg>First Piece<span class="tab-dot" id="dotFp"></span></button>
+        <button data-tab="scan"><svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>สแกน Serial</button>
+      </nav>
+
+      <!-- OWS -->
+      <div class="tab-panel active" data-panel="ows">
+        <div class="card ows-card">
+          <div class="card-head">
+            <div class="seg" id="langSeg"><button data-lang="TH" class="active">ไทย</button><button data-lang="EN">English</button></div>
+            <div class="ows-meta" id="owsMeta">-</div>
+            <a class="btn btn-ghost" id="owsOpen" target="_blank" rel="noopener">เปิดแท็บใหม่</a>
+          </div>
+          <div class="ows-frame" id="owsFrameWrap">
+            <iframe id="owsFrame" title="OWS" allow="fullscreen"></iframe>
+            <div class="ows-empty" id="owsEmpty">
+              <svg viewBox="0 0 24 24" class="ico big"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>
+              <div>ยังไม่มีลิงก์ OWS สำหรับรุ่น/สถานีนี้</div>
+              <div class="muted">เพิ่มลิงก์ไฟล์จาก Google Drive ในชีต <b>DocIndex</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- DAILY -->
+      <div class="tab-panel" data-panel="daily">
+        <div class="card">
+          <div class="card-head">
+            <h3>ใบตรวจเช็คประจำวัน <span class="en">Daily check sheet</span></h3>
+            <div class="row gap-s">
+              <label class="muted">กะ</label>
+              <div class="seg" id="shiftSeg"></div>
+            </div>
+          </div>
+          <div id="dailyDone" class="banner ok" hidden></div>
+          <div id="dailyList" class="checklist"></div>
+          <div class="form-foot">
+            <div class="progress"><span id="dailyProg"></span></div>
+            <button class="btn btn-primary btn-lg" id="dailySubmit">บันทึกใบตรวจเช็ค</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- FIRST PIECE -->
+      <div class="tab-panel" data-panel="fp">
+        <div class="card">
+          <div class="card-head">
+            <h3>ตรวจชิ้นงานแรก <span class="en">First piece</span></h3>
+            <input id="fpSerial" class="input mono w-serial" placeholder="Serial ชิ้นงานแรก" autocomplete="off">
+          </div>
+          <div id="fpDone" class="banner ok" hidden></div>
+          <div id="fpList" class="checklist"></div>
+          <div class="form-foot">
+            <div class="progress"><span id="fpProg"></span></div>
+            <button class="btn btn-primary btn-lg" id="fpSubmit">บันทึก First Piece</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SCAN -->
+      <div class="tab-panel" data-panel="scan">
+        <div class="grid-2">
+          <div class="card scan-card">
+            <div class="card-head"><h3>สแกนงานผ่านสถานี <span class="en">Station pass</span></h3></div>
+            <form id="scanForm">
+              <div class="scan-box">
+                <svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
+                <input id="scanInput" class="input mono scan-input" placeholder="ยิงบาร์โค้ด / QR ที่นี่" autocomplete="off" autocapitalize="characters">
+                <button type="button" class="icon-btn" id="camBtn" title="ใช้กล้อง"><svg viewBox="0 0 24 24" class="ico"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+              </div>
+              <div class="result-pick">
+                <button type="button" data-res="OK" class="res res-ok active">OK ผ่าน</button>
+                <button type="button" data-res="NG" class="res res-ng">NG ไม่ผ่าน</button>
+              </div>
+              <input id="scanRemark" class="input" placeholder="หมายเหตุ (ถ้า NG ระบุอาการ)">
+              <button class="btn btn-primary btn-lg w-full" type="submit">บันทึก</button>
+            </form>
+            <video id="camVideo" playsinline muted hidden></video>
+            <div id="scanFlash" class="scan-flash" hidden></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>สแกนล่าสุดที่สถานีนี้</h3><span class="muted" id="scanCount">0 ชิ้น</span></div>
+            <ul id="scanFeed" class="feed"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ LOGIN ============ -->
+  <dialog id="loginDlg" class="dlg">
+    <form method="dialog" id="loginForm" class="dlg-body">
+      <img src="assets/img/icon.svg" alt="" class="dlg-logo">
+      <h2>เข้าสู่ระบบ</h2>
+      <p class="muted">สแกนบัตรพนักงานหรือพิมพ์รหัสพนักงาน</p>
+      <input id="loginId" class="input mono input-xl" inputmode="numeric" autocomplete="off" placeholder="รหัสพนักงาน" required>
+      <div id="loginErr" class="err" hidden></div>
+      <div class="row gap-s end">
+        <button class="btn btn-ghost" value="cancel" type="button" id="loginCancel">ยกเลิก</button>
+        <button class="btn btn-primary" type="submit" id="loginOk">เข้าสู่ระบบ</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============ SETTINGS ============ -->
+  <dialog id="setDlg" class="dlg">
+    <div class="dlg-body">
+      <h2>ตั้งค่า <span class="en">Settings</span></h2>
+      <label class="lbl">Apps Script Web App URL</label>
+      <input id="setUrl" class="input mono" placeholder="https://script.google.com/macros/s/.../exec">
+      <label class="lbl">Token</label>
+      <input id="setToken" class="input mono" type="password" placeholder="รหัสลับเดียวกับใน Script Properties">
+      <label class="lbl">ธีม</label>
+      <div class="seg" id="themeSeg"><button data-theme="dark">มืด</button><button data-theme="light">สว่าง</button></div>
+      <div class="queue-box">
+        <div class="row between"><b>คิวรอส่ง</b><span id="setQueue">0 รายการ</span></div>
+        <div class="row gap-s">
+          <button class="btn btn-ghost" id="flushBtn">ส่งตอนนี้</button>
+          <button class="btn btn-ghost" id="testBtn">ทดสอบการเชื่อมต่อ</button>
+        </div>
+        <div id="setMsg" class="muted"></div>
+      </div>
+      <div class="row gap-s end">
+        <button class="btn btn-ghost" id="logoutBtn">ออกจากระบบ</button>
+        <button class="btn btn-primary" id="setSave">บันทึก</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/api.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
