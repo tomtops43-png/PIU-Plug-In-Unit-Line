@@ -62,8 +62,9 @@
 
   // ======================= header =======================
   function tick() {
-    if ($("#gateClock")) $("#gateClock").textContent = new Date().toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
     const d = new Date();
+    $("#gateTime").textContent = d.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", hour12: false });
+    $("#gateClock").textContent = d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + " · " + shiftName(autoShift(d));
     $("#clock").textContent = d.toLocaleTimeString("th-TH", { hour12: false });
     $("#dateText").textContent = d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
     const sh = autoShift(d);
@@ -74,6 +75,8 @@
     const on = navigator.onLine;
     $("#netPill").classList.toggle("offline", !on);
     $("#netText").textContent = on ? "ออนไลน์" : "ออฟไลน์";
+    $("#gateNet").textContent = on ? (API.isDemo() ? "โหมด DEMO" : "ออนไลน์ พร้อมใช้งาน") : "ออฟไลน์ (เข้าได้เฉพาะคนที่เคยเข้าเครื่องนี้)";
+    $("#gate .dot-ok").classList.toggle("off", !on);
     $(".line-board").classList.toggle("paused", !on);
   }
   function renderUser() {
@@ -750,7 +753,7 @@
     $("#teamAdd").hidden = !(isAdmin || !S.team.length);
     const rows = S.team.map(API.normUser).sort((a, b) => ROLE_SORT.indexOf(a.role) - ROLE_SORT.indexOf(b.role) || String(a.empId).localeCompare(String(b.empId)));
     $("#teamTable").innerHTML = `<thead><tr><th>รหัส</th><th>ชื่อ</th><th>Role</th>${sts.map((c) => `<th>${esc(c)}</th>`).join("")}<th>อบรมเมื่อ</th></tr></thead><tbody>` +
-      (rows.length ? rows.map((u) => `<tr class="${u.active === false ? "off" : ""} ${isAdmin ? "editable" : ""}" data-emp="${esc(u.empId)}"><td class="mono">${esc(u.empId)}</td><td>${esc(u.name)}</td><td><span class="role-tag r-${u.role}">${u.role}</span></td>` +
+      (rows.length ? rows.map((u) => `<tr class="${u.active === false ? "off" : ""} ${isAdmin ? "editable" : ""}" data-emp="${esc(u.empId)}"><td class="mono">${esc(u.empId)}</td><td>${esc(u.name)}${u.hasPin === false && u.active !== false ? `<span class="tag-nopin">ยังไม่ตั้งรหัส</span>` : ""}</td><td><span class="role-tag r-${u.role}">${u.role}</span></td>` +
         sts.map((c) => API.canStation(u, c) ? `<td class="yes">✓</td>` : `<td class="no">·</td>`).join("") + `<td class="mono">${esc(u.trainedDate || "")}</td></tr>`).join("")
         : `<tr><td colspan="${sts.length + 4}" class="empty">ยังไม่มีรายชื่อในชีต Users</td></tr>`) + "</tbody>";
   }
@@ -765,6 +768,7 @@
     $("#uId").value = userEdit.empId; $("#uId").readOnly = !!u; $("#uName").value = userEdit.name || "";
     $("#uTrained").value = String(userEdit.trainedDate || "").slice(0, 10);
     $("#userErr").hidden = true;
+    $("#uResetBox").hidden = !u; $("#uResetPin").checked = false;
     renderUserDlg();
     $("#userDlg").showModal(); setTimeout(() => (u ? $("#uName") : $("#uId")).focus(), 50);
   }
@@ -779,7 +783,7 @@
   async function saveUser(e) {
     e.preventDefault();
     const x = { empId: $("#uId").value.trim(), name: $("#uName").value.trim(), role: userEdit.role, stations: userEdit.stations.length ? userEdit.stations : ["ALL"],
-                trainedDate: $("#uTrained").value, active: userEdit.active !== false };
+                trainedDate: $("#uTrained").value, active: userEdit.active !== false, resetPin: !!userEdit.empId && $("#uResetPin").checked };
     if (!x.empId || !x.name) return;
     if (!userEdit.empId && (S.team || []).some((t) => String(t.empId) === x.empId)) { $("#userErr").textContent = "รหัสนี้มีอยู่แล้ว แตะที่แถวในตารางเพื่อแก้ไข"; $("#userErr").hidden = false; return; }
     $("#userSave").disabled = true;
@@ -788,7 +792,8 @@
       $("#userDlg").close(); toast("บันทึก " + x.name + " แล้ว", "ok");
       if (S.user && S.user.empId === x.empId) { S.user = API.normUser(Object.assign({}, S.user, x)); LS.set("piu.user", S.user); renderUser(); }
       await loadTeam(true);
-      if (!S.user && x.role === "ADMIN") toast("สร้าง ADMIN แล้ว เข้าสู่ระบบด้วยรหัส " + x.empId + " เพื่อเพิ่มคนอื่น", "ok");
+      if (x.resetPin) toast("รีเซ็ตรหัสผ่าน " + x.name + " แล้ว ให้ตั้งใหม่ตอนเข้าสู่ระบบ", "ok");
+      if (!S.user && x.role === "ADMIN") { $("#gateFirstBox").hidden = true; $("#gateId").value = x.empId; $("#gatePin").focus(); toast("สร้าง ADMIN แล้ว กดเข้าสู่ระบบเพื่อตั้งรหัสผ่าน", "ok"); }
     } catch (err) { $("#userErr").textContent = err.message; $("#userErr").hidden = false; }
     finally { $("#userSave").disabled = false; }
   }
@@ -811,43 +816,107 @@
     return true;
   }
   function openLogin(why) {
+    resetLoginForm("login");
     $("#loginErr").hidden = !why; $("#loginErr").textContent = why || ""; $("#loginId").value = "";
     $("#loginDlg").showModal(); setTimeout(() => $("#loginId").focus(), 50);
   }
-  // returns "" on success, or the error text
-  async function loginWith(id) {
+  // the gate and the login dialog share one form layout: <p>Id, <p>Pin(+Box), <p>NewBox/<p>New/<p>New2, <p>Err, <p>Ok
+  function resetLoginForm(p) {
+    $("#" + p + "Pin").value = ""; $("#" + p + "New").value = ""; $("#" + p + "New2").value = "";
+    $("#" + p + "PinBox").hidden = false; $("#" + p + "NewBox").hidden = true; $("#" + p + "Err").hidden = true;
+    $("#" + p + "Ok").textContent = "เข้าสู่ระบบ";
+  }
+  async function submitLoginForm(p) {
+    const id = $("#" + p + "Id").value.trim(); if (!id) return false;
+    const setting = !$("#" + p + "NewBox").hidden;
+    const showErr = (m) => { $("#" + p + "Err").textContent = m; $("#" + p + "Err").hidden = false; };
+    let newPin = "";
+    if (setting) {
+      newPin = $("#" + p + "New").value;
+      if (!API.PIN_RE.test(newPin)) { showErr("รหัสผ่านต้องเป็นตัวเลขหรือตัวอักษร 4–12 ตัว"); $("#" + p + "New").focus(); return false; }
+      if (newPin !== $("#" + p + "New2").value) { showErr("ยืนยันรหัสผ่านไม่ตรงกัน"); $("#" + p + "New2").select(); return false; }
+    }
+    $("#" + p + "Ok").disabled = true; $("#" + p + "Err").hidden = true;
+    const r = await loginWith(id, setting ? "" : $("#" + p + "Pin").value, newPin);
+    $("#" + p + "Ok").disabled = false;
+    if (r.needPin) {
+      $("#" + p + "PinBox").hidden = true; $("#" + p + "NewBox").hidden = false; $("#" + p + "Ok").textContent = "ตั้งรหัสผ่านและเข้าสู่ระบบ";
+      setTimeout(() => $("#" + p + "New").focus(), 30); return false;
+    }
+    if (r.err) { showErr(r.err); $("#" + p + "Pin").value = ""; $("#" + p + (setting ? "New" : "Pin")).focus(); return false; }
+    if (newPin) toast("ตั้งรหัสผ่านแล้ว", "ok");
+    resetLoginForm(p);
+    return true;
+  }
+  // returns {} on success, {needPin} when the user must set a PIN first, or {err}
+  async function loginWith(id, pin, newPin) {
+    const known = LS.get("piu.knownUsers", {});
     try {
-      const res = await API.login(id);
+      const res = await API.login(id, pin, newPin);
       S.user = API.normUser(res.user); LS.set("piu.user", S.user);
-      const known = LS.get("piu.knownUsers", {}); known[S.user.empId] = S.user; LS.set("piu.knownUsers", known);
+      API.setSession({ empId: S.user.empId, session: res.session, exp: res.exp });
+      // remember a salted hash so this user can log in on this tablet while the network is down (until the session expires)
+      known[S.user.empId] = { user: S.user, h: await API.sha256("piu|" + S.user.empId + "|" + (newPin || pin)), session: res.session, exp: res.exp };
+      LS.set("piu.knownUsers", known);
       toast("สวัสดี " + S.user.name, "ok");
     } catch (err) {
-      const known = LS.get("piu.knownUsers", {})[id];
-      if (err.server || !known) return err.message || "เข้าสู่ระบบไม่สำเร็จ";
-      S.user = API.normUser(known); LS.set("piu.user", S.user); // offline: users who logged in on this tablet before
-      toast("เข้าสู่ระบบแบบออฟไลน์: " + known.name, "warn");
+      if (err.needPin) return { needPin: true };
+      const k = known[id];
+      if (err.server || !k || !k.h) return { err: err.message || "เข้าสู่ระบบไม่สำเร็จ" };
+      if (!(Date.now() < k.exp)) return { err: "ออฟไลน์อยู่ และการเข้าสู่ระบบครั้งก่อนหมดเวลาแล้ว ต้องต่ออินเทอร์เน็ตก่อน" };
+      if ((await API.sha256("piu|" + id + "|" + pin)) !== k.h) return { err: "รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง" };
+      S.user = API.normUser(k.user); LS.set("piu.user", S.user);
+      API.setSession({ empId: S.user.empId, session: k.session, exp: k.exp });
+      toast("เข้าสู่ระบบแบบออฟไลน์: " + S.user.name, "warn");
     }
     renderUser();
     if (S.view === "team") loadTeam();
-    return "";
+    return {};
   }
   async function doLogin(e) {
     e.preventDefault();
-    const id = $("#loginId").value.trim(); if (!id) return;
-    $("#loginOk").disabled = true;
-    const err = await loginWith(id);
-    $("#loginOk").disabled = false;
-    if (err) { $("#loginErr").textContent = err; $("#loginErr").hidden = false; return; }
+    if (!(await submitLoginForm("login"))) return;
     $("#loginDlg").close();
     if (afterLogin) { const f = afterLogin; afterLogin = null; f(); }
   }
   async function gateLogin(e) {
     e.preventDefault();
-    const id = $("#gateId").value.trim(); if (!id) return;
-    $("#gateOk").disabled = true; $("#gateErr").hidden = true;
-    const err = await loginWith(id);
-    $("#gateOk").disabled = false;
-    if (err) { $("#gateErr").textContent = err; $("#gateErr").hidden = false; $("#gateId").select(); }
+    await submitLoginForm("gate");
+  }
+  function logout(msg, kind) {
+    S.user = null; LS.del("piu.user"); API.setSession(null);
+    $$("dialog[open]").forEach((d) => d.close());
+    if (S.station) closeStation();
+    renderUser(); toast(msg || "ออกจากระบบแล้ว", kind);
+  }
+  // a session lasts one shift (14 h); after that the user has to log in again
+  function checkSession() {
+    if (!S.user) return;
+    const ses = API.getSession();
+    if (!ses || ses.empId !== S.user.empId || !(Date.now() < ses.exp)) logout("หมดเวลาใช้งาน กรุณาเข้าสู่ระบบใหม่", "warn");
+  }
+  function openPin() {
+    if (!requireUser(openPin)) return;
+    $("#pinWho").textContent = S.user.name + " · " + S.user.empId;
+    ["#pinOld", "#pinNew", "#pinNew2"].forEach((k) => ($(k).value = "")); $("#pinErr").hidden = true;
+    $("#setDlg").close(); $("#pinDlg").showModal(); setTimeout(() => $("#pinOld").focus(), 50);
+  }
+  async function savePin(e) {
+    e.preventDefault();
+    const err = (m) => { $("#pinErr").textContent = m; $("#pinErr").hidden = false; };
+    const np = $("#pinNew").value;
+    if (!API.PIN_RE.test(np)) return err("รหัสผ่านต้องเป็นตัวเลขหรือตัวอักษร 4–12 ตัว");
+    if (np !== $("#pinNew2").value) return err("ยืนยันรหัสผ่านไม่ตรงกัน");
+    $("#pinSave").disabled = true;
+    try {
+      const res = await API.login(S.user.empId, $("#pinOld").value, np);
+      API.setSession({ empId: S.user.empId, session: res.session, exp: res.exp });
+      const known = LS.get("piu.knownUsers", {});
+      known[S.user.empId] = { user: S.user, h: await API.sha256("piu|" + S.user.empId + "|" + np), session: res.session, exp: res.exp };
+      LS.set("piu.knownUsers", known);
+      $("#pinDlg").close(); toast("เปลี่ยนรหัสผ่านแล้ว", "ok");
+    } catch (ex) { err(ex.server ? ex.message : "ต้องต่ออินเทอร์เน็ตเพื่อเปลี่ยนรหัสผ่าน (" + ex.message + ")"); }
+    finally { $("#pinSave").disabled = false; }
   }
   // full-screen login until someone is logged in
   async function renderGate() {
@@ -857,7 +926,7 @@
     if (!show) return;
     $("#gateDemo").hidden = !API.isDemo();
     $("#gateSettings").hidden = !(API.isDemo() || S.connFailed);
-    if (!was) { $("#gateId").value = ""; $("#gateErr").hidden = true; setTimeout(() => $("#gateId").focus(), 50); }
+    if (!was) { $("#gateId").value = ""; resetLoginForm("gate"); setTimeout(() => $("#gateId").focus(), 50); }
     $("#gateFirstBox").hidden = true;
     if (!API.isDemo()) {
       try { const r = await API.users(); S.team = r.users || []; $("#gateFirstBox").hidden = S.team.length > 0 || !!S.user; } catch (e) { /* old Code.gs or offline */ }
@@ -987,7 +1056,16 @@
       try { const r = await API.ping(); $("#setMsg").textContent = r.demo ? "โหมด DEMO (ยังไม่ได้ใส่ URL)" : "เชื่อมต่อสำเร็จ ✓ " + (r.sheet || ""); }
       catch (e) { $("#setMsg").textContent = "เชื่อมต่อไม่ได้: " + e.message; API.setApi(prevUrl, prevTok); }
     };
-    $("#logoutBtn").onclick = () => { S.user = null; LS.del("piu.user"); $("#setDlg").close(); if (S.station) closeStation(); renderUser(); toast("ออกจากระบบแล้ว"); };
+    $("#logoutBtn").onclick = () => logout();
+    $("#pinBtn").onclick = openPin;
+    $("#pinForm").addEventListener("submit", savePin);
+    $("#pinCancel").onclick = () => $("#pinDlg").close();
+    // typing another ID goes back to the normal PIN field
+    ["gate", "login"].forEach((p) => $("#" + p + "Id").addEventListener("input", () => { if (!$("#" + p + "NewBox").hidden) resetLoginForm(p); }));
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-eye]"); if (!b) return;
+      const inp = $("#" + b.dataset.eye); inp.type = inp.type === "password" ? "text" : "password"; inp.focus();
+    });
     $("#gateForm").addEventListener("submit", gateLogin);
     $("#gateSettings").onclick = openSettings;
     $("#gateFirst").onclick = () => openUserDlg(null);
@@ -1002,6 +1080,7 @@
     $("#lineName").textContent = CFG.LINE_NAME;
     $("#demoBadge").hidden = !API.isDemo();
     tick(); setInterval(tick, 1000);
+    checkSession(); setInterval(checkSession, 60000); // also logs out users from before PINs existed (no session)
     renderNet(); renderUser(); bind();
     await loadBootstrap();
     await refreshStatus();

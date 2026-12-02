@@ -19,7 +19,7 @@ var TZ = 'Asia/Bangkok';
 var SHEETS = {
   Master:       ['Type', 'Model', 'Station', 'Step', 'Item', 'Criteria', 'InputType', 'Min', 'Max', 'Unit', 'Note', 'Active'],
   DocIndex:     ['Model', 'Station', 'Lang', 'DocType', 'DocNo', 'Rev', 'Url', 'UpdatedAt', 'Active'],
-  Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate'],
+  Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate', 'PinHash'],
   DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
   FirstPiece:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'Station', 'Serial', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Min', 'Max', 'Unit', 'Result', 'Remark', 'Overall', 'ClientId'],
   Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId'],
@@ -40,7 +40,7 @@ function doGet(e) {
     switch (p.action) {
       case 'ping':      return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), time: now_().iso });
       case 'bootstrap': return json_(bootstrap_());
-      case 'login':     return json_(login_(p.empId));
+      case 'login':     return json_({ ok: false, error: 'อัปเดตหน้าเว็บเป็นเวอร์ชันล่าสุด (เข้าสู่ระบบต้องใช้รหัสผ่าน)' });
       case 'status':    return json_(status_(p.model));
       case 'report':    return json_(status_(p.model, p.date, true));
       case 'export':    return json_(exportRows_(p.date || now_().date, p.model));
@@ -58,6 +58,7 @@ function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     checkToken_(body.token);
+    if (body.action === 'login') return json_(login_(body));
     if (body.action !== 'submit') throw new Error('Unknown action');
     if (!body.clientId) throw new Error('Missing clientId');
     lock.waitLock(20000);
@@ -67,7 +68,7 @@ function doPost(e) {
     if (!target) throw new Error('Unknown kind');
     if (kind !== 'andon_close' && kind !== 'user' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_ };
-    checkPermission_(kind, body.data || {});
+    checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
   } catch (err) {
@@ -95,10 +96,72 @@ function bootstrap_() {
   return { ok: true, master: master, docs: docs, serverTime: now_().iso };
 }
 
-function login_(empId) {
-  var u = findUser_(empId);
-  if (!u) return { ok: false, error: 'ไม่พบรหัสพนักงาน ' + empId + ' หรือถูกปิดใช้งาน' };
-  return { ok: true, user: u };
+// ---------- login with PIN + signed session ----------
+var SESSION_HOURS = 14; // one shift + overtime; queued offline records made before expiry are still accepted
+var PIN_RE = /^[0-9A-Za-z]{4,12}$/;
+function pinHash_(empId, pin) {
+  var raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'piu|' + String(empId).trim() + '|' + String(pin), Utilities.Charset.UTF_8);
+  return raw.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function sessionSecret_() {
+  var props = PropertiesService.getScriptProperties();
+  var s = props.getProperty('SESSION_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('SESSION_SECRET', s); }
+  return s;
+}
+function sign_(text) {
+  var raw = Utilities.computeHmacSha256Signature(text, sessionSecret_());
+  return raw.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function makeSession_(empId) {
+  var exp = Date.now() + SESSION_HOURS * 3600000;
+  var base = String(empId) + '.' + exp;
+  return { session: base + '.' + sign_(base), exp: exp };
+}
+/** Throws unless `session` was issued by login_ to `empId` and was valid when the record was made. */
+function checkSession_(session, empId, createdAt) {
+  var parts = String(session || '').split('.');
+  if (parts.length !== 3) throw new Error('กรุณาเข้าสู่ระบบใหม่ (ไม่มี session)');
+  if (sign_(parts[0] + '.' + parts[1]) !== parts[2]) throw new Error('กรุณาเข้าสู่ระบบใหม่ (session ไม่ถูกต้อง)');
+  if (parts[0] !== String(empId)) throw new Error('session ไม่ใช่ของผู้ใช้ ' + empId);
+  var when = createdAt ? new Date(createdAt).getTime() : Date.now();
+  // records queued offline may arrive later, but never more than 3 days after the session expired
+  if (!(when <= Number(parts[1])) || Date.now() > Number(parts[1]) + 72 * 3600000) throw new Error('หมดเวลาใช้งาน กรุณาเข้าสู่ระบบใหม่');
+}
+function failGuard_(empId, add) {
+  try {
+    var c = CacheService.getScriptCache(), k = 'loginfail_' + empId, n = Number(c.get(k) || 0);
+    if (add) { c.put(k, String(n + 1), 300); return n + 1; }
+    if (add === false) { c.remove(k); return 0; }
+    return n;
+  } catch (e) { return 0; }
+}
+function login_(b) {
+  var empId = String(b.empId || '').trim(), pin = String(b.pin || ''), newPin = String(b.newPin || '');
+  if (failGuard_(empId) >= 5) throw new Error('ใส่รหัสผิดหลายครั้ง รอ 5 นาทีแล้วลองใหม่');
+  var sh = sheet_('Users');
+  var data = sh.getDataRange().getValues(), h = data[0].map(String);
+  var cId = h.indexOf('EmpID'), cPin = h.indexOf('PinHash'), cAct = h.indexOf('Active');
+  if (cPin < 0) throw new Error('ชีต Users ยังไม่มีคอลัมน์ PinHash (รัน setupSheets ก่อน)');
+  var at = -1;
+  for (var i = 1; i < data.length; i++) if (String(data[i][cId]).trim() === empId && String(data[i][cAct] || 'Y').toUpperCase() !== 'N') { at = i; break; }
+  if (at < 0) { failGuard_(empId, true); throw new Error('รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง'); }
+  var stored = String(data[at][cPin] || '');
+  if (!stored) { // first login (or after an ADMIN reset): the user sets a PIN now
+    if (!newPin) return { ok: false, needPin: true, error: 'ตั้งรหัสผ่านใหม่ก่อนเข้าใช้งานครั้งแรก' };
+  } else if (pinHash_(empId, pin) !== stored) {
+    var n = failGuard_(empId, true);
+    throw new Error('รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' + (n >= 3 ? ' (ผิด ' + n + '/5 ครั้ง)' : ''));
+  }
+  if (newPin) {
+    if (!PIN_RE.test(newPin)) throw new Error('รหัสผ่านต้องเป็นตัวเลขหรือตัวอักษร 4–12 ตัว');
+    data[at][cPin] = pinHash_(empId, newPin);
+    sh.getRange(at + 1, cPin + 1, 1, 1).setNumberFormat('@').setValues([[data[at][cPin]]]);
+  }
+  failGuard_(empId, false);
+  var o = {}; h.forEach(function (k, j) { o[k] = data[at][j]; });
+  var s = makeSession_(empId);
+  return { ok: true, user: userObj_(o), session: s.session, exp: s.exp };
 }
 
 function status_(model, date, full) {
@@ -376,7 +439,7 @@ function normStations_(v) {
 }
 function userObj_(r) {
   return { empId: str_(r.EmpID), name: str_(r.Name), role: normRole_(r.Role), stations: normStations_(r.Stations),
-           trainedDate: fmtDate_(r.TrainedDate), active: String(r.Active || 'Y').toUpperCase() !== 'N' };
+           trainedDate: fmtDate_(r.TrainedDate), active: String(r.Active || 'Y').toUpperCase() !== 'N', hasPin: !!str_(r.PinHash) };
 }
 function findUser_(empId) {
   empId = String(empId || '').trim();
@@ -392,12 +455,13 @@ function requireUser_(empId) {
 function canStation_(u, station) {
   return u.role !== 'OP' || u.stations.indexOf('ALL') >= 0 || u.stations.indexOf(station) >= 0;
 }
-function checkPermission_(kind, data) {
+function checkPermission_(kind, data, body) {
   // first run: while the Users sheet is empty, anyone with the token may create the first ADMIN
   if (kind === 'user' && !rows_('Users').filter(function (r) { return str_(r.EmpID); }).length) {
     if (normRole_(data.user && data.user.role) !== 'ADMIN') throw new Error('ผู้ใช้คนแรกต้องเป็น ADMIN');
     return null;
   }
+  checkSession_(body && body.session, data && data.empId, body && body.createdAt);
   var u = requireUser_(data && data.empId);
   var allowed = PERM[kind] || ['ADMIN'];
   if (allowed.indexOf(u.role) < 0)
@@ -417,9 +481,10 @@ function saveUser_(body) {
   var stations = normStations_(x.stations);
   var sh = sheet_('Users');
   var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  ['Stations', 'TrainedDate'].forEach(function (c) { if (h.indexOf(c) < 0) throw new Error('ชีต Users ยังไม่มีคอลัมน์ ' + c + ' (รัน setupSheets ก่อน)'); });
+  ['Stations', 'TrainedDate', 'PinHash'].forEach(function (c) { if (h.indexOf(c) < 0) throw new Error('ชีต Users ยังไม่มีคอลัมน์ ' + c + ' (รัน setupSheets ก่อน)'); });
   var rec = { EmpID: id, Name: name, Role: role, Active: x.active === false || String(x.active).toUpperCase() === 'N' ? 'N' : 'Y',
               Stations: stations.indexOf('ALL') >= 0 ? 'ALL' : stations.join(', '), TrainedDate: String(x.trainedDate || '').slice(0, 10) };
+  if (x.resetPin) rec.PinHash = '';
   var data = sh.getDataRange().getValues();
   var col = h.indexOf('EmpID'), at = -1;
   for (var i = 1; i < data.length; i++) if (String(data[i][col]).trim() === id) { at = i + 1; break; }
