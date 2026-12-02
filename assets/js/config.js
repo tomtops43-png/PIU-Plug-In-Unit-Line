@@ -51,8 +51,12 @@ window.PIU_CONFIG = {
  */
 window.PIU_DEMO = {
   users: [
-    { empId: "1001", name: "พนักงานตัวอย่าง", role: "Operator" },
-    { empId: "9001", name: "หัวหน้าไลน์ตัวอย่าง", role: "Leader" }
+    // Role: OP / LEADER / QC / ADMIN, Stations: สถานีที่ผ่านการอบรม (ว่าง หรือ ALL = ทุกสถานี)
+    { empId: "1001", name: "พนักงานตัวอย่าง", role: "OP", stations: "ST.01, ST.02, ST.03", trainedDate: "2026-11-23" },
+    { empId: "1002", name: "พนักงานตัวอย่าง 2", role: "OP", stations: "ST.04, ST.05, ST.06, ST.07", trainedDate: "2026-11-23" },
+    { empId: "5001", name: "QC ตัวอย่าง", role: "QC", stations: "ALL" },
+    { empId: "9001", name: "หัวหน้าไลน์ตัวอย่าง", role: "LEADER", stations: "ALL" },
+    { empId: "9999", name: "Admin ตัวอย่าง", role: "ADMIN", stations: "ALL" }
   ],
   // โครงเดียวกับชีต Master: type, model, station, step, item, criteria, inputType, min, max, unit, note
   master: [

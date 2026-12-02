@@ -8,7 +8,7 @@
   const S = {
     master: [], docs: [],
     models: CFG.MODELS.slice(), stations: CFG.STATIONS.slice(),
-    user: LS.get("piu.user", null),
+    user: API.normUser(LS.get("piu.user", null)),
     model: LS.get("piu.model", CFG.MODELS[0].code),
     station: null, tab: "ows", lang: LS.get("piu.lang", "TH"),
     shift: null, status: null,
@@ -78,6 +78,16 @@
   function renderUser() {
     $("#userText").textContent = S.user ? S.user.name : "เข้าสู่ระบบ";
     $("#userPill").classList.toggle("logged", !!S.user);
+    const r = S.user && API.normRole(S.user.role);
+    $("#userRole").hidden = !r; $("#userRole").textContent = r || ""; $("#userRole").className = "role-tag r-" + (r || "");
+    $$("#mainNav [data-view=report]").forEach((b) => b.classList.toggle("locked", !API.can(S.user, "report")));
+    if (S.station) renderSkillWarn();
+  }
+  function renderSkillWarn() {
+    const w = $("#skillWarn"); if (!w) return;
+    const bad = S.user && !API.canStation(S.user, S.station);
+    w.hidden = !bad;
+    if (bad) w.textContent = `${S.user.name} ยังไม่ผ่านการอบรมสถานี ${S.station} จึงสแกนที่สถานีนี้ไม่ได้ (ผ่านแล้ว: ${API.normStations(S.user.stations).join(", ")})`;
   }
 
   // ======================= line overview =======================
@@ -186,7 +196,7 @@
     $("#stName").textContent = info.name;
     $("#stModel").textContent = S.model + (info.desc ? " · " + info.desc : "");
     S.daily = {}; S.fp = {};
-    renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderScanFeed(); renderStationDots();
+    renderSkillWarn(); renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderScanFeed(); renderStationDots();
     setTab(S.tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
     history.replaceState(null, "", "#" + encodeURIComponent(S.model) + "/" + code);
@@ -348,7 +358,7 @@
   }
 
   async function submitList(kind) {
-    if (!requireUser()) return;
+    if (!requireUser(null, kind)) return;
     const { items, done } = updateProgress(kind);
     if (!items.length) return;
     if (done < items.length) { toast(`ยังตรวจไม่ครบ (${done}/${items.length} ข้อ)`, "warn"); return; }
@@ -400,6 +410,7 @@
     serial = String(serial || "").trim().toUpperCase();
     if (!serial) return;
     if (!requireUser()) return;
+    if (!API.canStation(S.user, S.station)) { renderSkillWarn(); toast(`${S.user.name} ยังไม่ผ่านการอบรมสถานี ${S.station}`, "ng"); flash("ng", "ไม่มีสิทธิ์สถานีนี้", S.user.name); return; }
     const data = { serial, model: S.model, station: S.station, result: S.scanRes, remark: $("#scanRemark").value.trim(), empId: S.user.empId, name: S.user.name, shift: S.shift };
     if (data.result === "NG" && !data.remark) { toast("งาน NG ต้องระบุอาการในหมายเหตุ", "warn"); $("#scanRemark").focus(); return; }
     $("#scanInput").value = "";
@@ -449,6 +460,7 @@
 
   // ======================= main menu =======================
   function setView(v) {
+    if (v === "report" && !requireUser(() => setView("report"), "report")) return;
     S.view = v;
     $$("#mainNav button").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
     $$("main > .view").forEach((sec) => sec.classList.remove("active"));
@@ -463,6 +475,7 @@
     else if (S.view === "andon") renderAndon();
     else if (S.view === "report") loadReport();
     else if (S.view === "docs") renderDocs();
+    else if (S.view === "team") loadTeam();
   }
 
   // ---------- pareto helper ----------
@@ -522,7 +535,7 @@
     }).join("");
   }
   function openPlan() {
-    if (!requireUser(openPlan)) return;
+    if (!requireUser(openPlan, "plan")) return;
     const p = S.status && S.status.plan;
     $("#planModel").textContent = S.model + " · " + API.ymd();
     $("#pTarget").value = p ? p.target : ""; $("#pPerHour").value = p && p.perHour ? p.perHour : "";
@@ -549,7 +562,7 @@
     pareto($("#pareto"), S.status && S.status.defects);
   }
   function openNgDlg(n) {
-    if (!requireUser(() => openNgDlg(n))) return;
+    if (!requireUser(() => openNgDlg(n), "ng")) return;
     ngCurrent = n; ngResult = "REPAIRED";
     $("#ngInfo").textContent = `${n.serial} · ${n.station} · ${n.time}`;
     const defs = defectList();
@@ -714,6 +727,29 @@
       : `<div class="empty">ยังไม่มีเอกสารในชีต DocIndex สำหรับ ${esc(S.model)}<br>อัปโหลดไฟล์ไป Google Drive แล้วรัน syncDocIndex (ดูคู่มือ)</div>`;
   }
 
+  // ---------- team / skill matrix ----------
+  const ROLE_DESC = {
+    OP: "สแกน Serial (เฉพาะสถานีที่ผ่านอบรม), Daily Check, เรียก/ปิด Andon, ดู OWS และเอกสาร",
+    LEADER: "ทุกอย่างของพนักงาน + First Piece, ตั้งแผนผลิต, บันทึกซ่อม NG, รายงาน / Export",
+    QC: "ทุกอย่างของพนักงาน + First Piece, ตัดสิน NG (ซ่อม / Hold / Scrap), รายงาน",
+    ADMIN: "ทุกเมนู + ตั้งค่า URL / Token"
+  };
+  const ROLE_SORT = ["ADMIN", "LEADER", "QC", "OP"];
+  async function loadTeam(force) {
+    $("#roleLegend").innerHTML = Object.keys(ROLE_DESC).map((r) => `<div><b><span class="role-tag r-${r}">${r}</span> ${esc(API.ROLE_TH[r])}</b>${esc(ROLE_DESC[r])}</div>`).join("");
+    if (!S.team || force) {
+      $("#teamTable").innerHTML = `<tr><td class="empty">กำลังโหลด...</td></tr>`;
+      try { S.team = (await API.users()).users || []; }
+      catch (e) { $("#teamTable").innerHTML = `<tr><td class="empty">โหลดรายชื่อไม่ได้: ${esc(e.message)}<br>ต้องอัปเดต Code.gs ใน Apps Script เป็นเวอร์ชันล่าสุดก่อน</td></tr>`; return; }
+    }
+    const sts = S.stations.map((x) => x.code);
+    const rows = S.team.map(API.normUser).sort((a, b) => ROLE_SORT.indexOf(a.role) - ROLE_SORT.indexOf(b.role) || String(a.empId).localeCompare(String(b.empId)));
+    $("#teamTable").innerHTML = `<thead><tr><th>รหัส</th><th>ชื่อ</th><th>Role</th>${sts.map((c) => `<th>${esc(c)}</th>`).join("")}<th>อบรมเมื่อ</th></tr></thead><tbody>` +
+      (rows.length ? rows.map((u) => `<tr class="${u.active === false ? "off" : ""}"><td class="mono">${esc(u.empId)}</td><td>${esc(u.name)}</td><td><span class="role-tag r-${u.role}">${u.role}</span></td>` +
+        sts.map((c) => API.canStation(u, c) ? `<td class="yes">✓</td>` : `<td class="no">·</td>`).join("") + `<td class="mono">${esc(u.trainedDate || "")}</td></tr>`).join("")
+        : `<tr><td colspan="${sts.length + 4}" class="empty">ยังไม่มีรายชื่อในชีต Users</td></tr>`) + "</tbody>";
+  }
+
   // andon timers tick
   setInterval(() => {
     $$("[data-since]").forEach((el) => { const [d, t] = el.dataset.since.split("|"); el.textContent = fmtMin(minutesSince(d, t)); });
@@ -721,12 +757,18 @@
 
   // ======================= login / settings =======================
   let afterLogin = null;
-  function requireUser(cb) {
-    if (S.user) return true;
-    afterLogin = cb || null; openLogin(); return false;
+  // perm: a key of API.PERM (fp, ng, plan, report, settings ...). Without the right role, ask someone who has it to log in.
+  function requireUser(cb, perm) {
+    if (!S.user) { afterLogin = cb || null; openLogin(); return false; }
+    if (perm && !API.can(S.user, perm)) {
+      const need = API.PERM[perm].map((r) => API.ROLE_TH[r]).join(" / ");
+      toast(`ต้องใช้สิทธิ์ ${need} ให้ผู้มีสิทธิ์เข้าสู่ระบบ`, "warn");
+      afterLogin = cb || null; openLogin(`ต้องใช้สิทธิ์ ${need}`); return false;
+    }
+    return true;
   }
-  function openLogin() {
-    $("#loginErr").hidden = true; $("#loginId").value = "";
+  function openLogin(why) {
+    $("#loginErr").hidden = !why; $("#loginErr").textContent = why || ""; $("#loginId").value = "";
     $("#loginDlg").showModal(); setTimeout(() => $("#loginId").focus(), 50);
   }
   async function doLogin(e) {
@@ -735,18 +777,21 @@
     $("#loginOk").disabled = true;
     try {
       const res = await API.login(id);
-      S.user = res.user; LS.set("piu.user", S.user);
+      S.user = API.normUser(res.user); LS.set("piu.user", S.user);
       const known = LS.get("piu.knownUsers", {}); known[S.user.empId] = S.user; LS.set("piu.knownUsers", known);
       $("#loginDlg").close(); renderUser(); toast("สวัสดี " + S.user.name, "ok");
       if (afterLogin) { const f = afterLogin; afterLogin = null; f(); }
     } catch (err) {
       const known = LS.get("piu.knownUsers", {})[id];
       if (!err.server && known) { // offline: allow users who logged in on this tablet before
-        S.user = known; LS.set("piu.user", S.user); $("#loginDlg").close(); renderUser(); toast("เข้าสู่ระบบแบบออฟไลน์: " + known.name, "warn");
+        S.user = API.normUser(known); LS.set("piu.user", S.user); $("#loginDlg").close(); renderUser(); toast("เข้าสู่ระบบแบบออฟไลน์: " + known.name, "warn");
       } else { $("#loginErr").textContent = err.message || "เข้าสู่ระบบไม่สำเร็จ"; $("#loginErr").hidden = false; }
     } finally { $("#loginOk").disabled = false; }
   }
   function openSettings() {
+    const canApi = API.isDemo() || API.can(S.user, "settings");
+    $("#apiBox").hidden = !canApi; $("#apiLocked").hidden = canApi; $("#testBtn").hidden = !canApi; $("#setSave").textContent = canApi ? "บันทึก" : "ปิด";
+    $("#setWho").textContent = S.user ? `ผู้ใช้: ${S.user.name} · ${API.ROLE_TH[API.normRole(S.user.role)]}` : "ยังไม่ได้เข้าสู่ระบบ";
     $("#setUrl").value = API.LS.get(API.K.url, "") || CFG.API_URL || "";
     $("#setToken").value = API.token();
     const th = document.documentElement.dataset.theme;
@@ -832,7 +877,10 @@
     $("#settingsBtn").onclick = openSettings;
     $("#queuePill").onclick = openSettings;
     $("#themeSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-theme]"); if (!b) return; setTheme(b.dataset.theme); $$("#themeSeg button").forEach((x) => x.classList.toggle("active", x === b)); });
+    $("#adminLogin").onclick = () => { $("#setDlg").close(); afterLogin = openSettings; openLogin("ต้องใช้สิทธิ์ ผู้ดูแลระบบ"); };
+    $("#teamReload").onclick = () => loadTeam(true);
     $("#setSave").onclick = async () => {
+      if ($("#apiBox").hidden) { $("#setDlg").close(); return; }
       API.setApi($("#setUrl").value, $("#setToken").value);
       $("#setDlg").close(); $("#demoBadge").hidden = !API.isDemo();
       await loadBootstrap(); refreshStatus(); toast("บันทึกการตั้งค่าแล้ว", "ok");
