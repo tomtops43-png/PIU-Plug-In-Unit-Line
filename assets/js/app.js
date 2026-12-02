@@ -62,6 +62,7 @@
 
   // ======================= header =======================
   function tick() {
+    if ($("#gateClock")) $("#gateClock").textContent = new Date().toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
     const d = new Date();
     $("#clock").textContent = d.toLocaleTimeString("th-TH", { hour12: false });
     $("#dateText").textContent = d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
@@ -76,6 +77,7 @@
     $(".line-board").classList.toggle("paused", !on);
   }
   function renderUser() {
+    renderGate();
     $("#userText").textContent = S.user ? S.user.name : "เข้าสู่ระบบ";
     $("#userPill").classList.toggle("logged", !!S.user);
     const r = S.user && API.normRole(S.user.role);
@@ -812,26 +814,58 @@
     $("#loginErr").hidden = !why; $("#loginErr").textContent = why || ""; $("#loginId").value = "";
     $("#loginDlg").showModal(); setTimeout(() => $("#loginId").focus(), 50);
   }
-  async function doLogin(e) {
-    e.preventDefault();
-    const id = $("#loginId").value.trim(); if (!id) return;
-    $("#loginOk").disabled = true;
+  // returns "" on success, or the error text
+  async function loginWith(id) {
     try {
       const res = await API.login(id);
       S.user = API.normUser(res.user); LS.set("piu.user", S.user);
       const known = LS.get("piu.knownUsers", {}); known[S.user.empId] = S.user; LS.set("piu.knownUsers", known);
-      $("#loginDlg").close(); renderUser(); toast("สวัสดี " + S.user.name, "ok");
-      if (S.view === "team") loadTeam();
-      if (afterLogin) { const f = afterLogin; afterLogin = null; f(); }
+      toast("สวัสดี " + S.user.name, "ok");
     } catch (err) {
       const known = LS.get("piu.knownUsers", {})[id];
-      if (!err.server && known) { // offline: allow users who logged in on this tablet before
-        S.user = API.normUser(known); LS.set("piu.user", S.user); $("#loginDlg").close(); renderUser(); toast("เข้าสู่ระบบแบบออฟไลน์: " + known.name, "warn");
-      } else { $("#loginErr").textContent = err.message || "เข้าสู่ระบบไม่สำเร็จ"; $("#loginErr").hidden = false; }
-    } finally { $("#loginOk").disabled = false; }
+      if (err.server || !known) return err.message || "เข้าสู่ระบบไม่สำเร็จ";
+      S.user = API.normUser(known); LS.set("piu.user", S.user); // offline: users who logged in on this tablet before
+      toast("เข้าสู่ระบบแบบออฟไลน์: " + known.name, "warn");
+    }
+    renderUser();
+    if (S.view === "team") loadTeam();
+    return "";
+  }
+  async function doLogin(e) {
+    e.preventDefault();
+    const id = $("#loginId").value.trim(); if (!id) return;
+    $("#loginOk").disabled = true;
+    const err = await loginWith(id);
+    $("#loginOk").disabled = false;
+    if (err) { $("#loginErr").textContent = err; $("#loginErr").hidden = false; return; }
+    $("#loginDlg").close();
+    if (afterLogin) { const f = afterLogin; afterLogin = null; f(); }
+  }
+  async function gateLogin(e) {
+    e.preventDefault();
+    const id = $("#gateId").value.trim(); if (!id) return;
+    $("#gateOk").disabled = true; $("#gateErr").hidden = true;
+    const err = await loginWith(id);
+    $("#gateOk").disabled = false;
+    if (err) { $("#gateErr").textContent = err; $("#gateErr").hidden = false; $("#gateId").select(); }
+  }
+  // full-screen login until someone is logged in
+  async function renderGate() {
+    const show = !S.user;
+    const was = !$("#gate").hidden;
+    $("#gate").hidden = !show; document.body.classList.toggle("gated", show);
+    if (!show) return;
+    $("#gateDemo").hidden = !API.isDemo();
+    $("#gateSettings").hidden = !(API.isDemo() || S.connFailed);
+    if (!was) { $("#gateId").value = ""; $("#gateErr").hidden = true; setTimeout(() => $("#gateId").focus(), 50); }
+    $("#gateFirstBox").hidden = true;
+    if (!API.isDemo()) {
+      try { const r = await API.users(); S.team = r.users || []; $("#gateFirstBox").hidden = S.team.length > 0 || !!S.user; } catch (e) { /* old Code.gs or offline */ }
+    }
   }
   function openSettings() {
-    const canApi = API.isDemo() || API.can(S.user, "settings");
+    // ADMIN only; also allowed from the login screen while the connection is broken, otherwise nobody could fix it
+    const canApi = API.isDemo() || API.can(S.user, "settings") || (!S.user && S.connFailed);
     $("#apiBox").hidden = !canApi; $("#apiLocked").hidden = canApi; $("#testBtn").hidden = !canApi; $("#setSave").textContent = canApi ? "บันทึก" : "ปิด";
     $("#setWho").textContent = S.user ? `ผู้ใช้: ${S.user.name} · ${API.ROLE_TH[API.normRole(S.user.role)]}` : "ยังไม่ได้เข้าสู่ระบบ";
     $("#setUrl").value = API.LS.get(API.K.url, "") || CFG.API_URL || "";
@@ -855,12 +889,14 @@
     try {
       const b = await API.bootstrap();
       S.master = b.master || []; S.docs = b.docs || [];
+      S.connFailed = !!b.fromCache;
       applyMaster();
       if (b.fromCache) toast("ต่อ Apps Script ไม่ได้ ใช้ข้อมูลที่บันทึกไว้ในเครื่อง" + (b.error ? " (" + b.error + ")" : ""), "warn");
     } catch (e) {
+      S.connFailed = true;
       toast("โหลดข้อมูลไม่ได้: " + e.message, "ng");
     }
-    renderModels(); renderLine();
+    renderModels(); renderLine(); renderGate();
   }
 
   function bind() {
@@ -951,7 +987,10 @@
       try { const r = await API.ping(); $("#setMsg").textContent = r.demo ? "โหมด DEMO (ยังไม่ได้ใส่ URL)" : "เชื่อมต่อสำเร็จ ✓ " + (r.sheet || ""); }
       catch (e) { $("#setMsg").textContent = "เชื่อมต่อไม่ได้: " + e.message; API.setApi(prevUrl, prevTok); }
     };
-    $("#logoutBtn").onclick = () => { S.user = null; LS.del("piu.user"); renderUser(); $("#setDlg").close(); toast("ออกจากระบบแล้ว"); };
+    $("#logoutBtn").onclick = () => { S.user = null; LS.del("piu.user"); $("#setDlg").close(); if (S.station) closeStation(); renderUser(); toast("ออกจากระบบแล้ว"); };
+    $("#gateForm").addEventListener("submit", gateLogin);
+    $("#gateSettings").onclick = openSettings;
+    $("#gateFirst").onclick = () => openUserDlg(null);
     window.addEventListener("online", () => { renderNet(); API.flush().then(refreshStatus); });
     window.addEventListener("offline", renderNet);
     API.onQueue((n) => { $("#queueCount").textContent = n; $("#queuePill").classList.toggle("has-queue", n > 0); });

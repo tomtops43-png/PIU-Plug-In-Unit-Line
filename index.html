@@ -12,9 +12,30 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=7">
+  <link rel="stylesheet" href="assets/css/app.css?v=8">
 </head>
 <body>
+  <!-- ============ LOGIN GATE (full screen until an employee logs in) ============ -->
+  <div id="gate" class="gate" hidden>
+    <div class="gate-card">
+      <img src="assets/img/icon.svg" alt="" class="gate-logo">
+      <h1>PIU Line</h1>
+      <p class="muted">Plug-In Unit Assembly · ระบบไลน์ผลิต</p>
+      <form id="gateForm" class="gate-form" autocomplete="off">
+        <label class="lbl" for="gateId">สแกนบัตรพนักงาน หรือพิมพ์รหัสพนักงาน</label>
+        <input id="gateId" class="input mono input-xl" inputmode="numeric" placeholder="รหัสพนักงาน" required>
+        <div id="gateErr" class="err" hidden></div>
+        <button class="btn btn-primary btn-xl" type="submit" id="gateOk">เข้าสู่ระบบ</button>
+      </form>
+      <div id="gateFirstBox" class="banner warn" hidden>ยังไม่มีผู้ใช้ในระบบ <button class="btn btn-ghost" type="button" id="gateFirst">สร้างผู้ดูแลระบบคนแรก</button></div>
+      <div id="gateDemo" class="muted gate-hint" hidden>โหมด DEMO: ลองรหัส 1001 (พนักงาน) · 9001 (หัวหน้า) · 5001 (QC) · 9999 (Admin)</div>
+      <div class="gate-foot">
+        <span class="mono" id="gateClock"></span>
+        <button class="btn btn-ghost" type="button" id="gateSettings" hidden>ตั้งค่าการเชื่อมต่อ</button>
+      </div>
+    </div>
+  </div>
+
   <div class="bg-grid" aria-hidden="true"></div>
 
   <!-- ============ TOP BAR ============ -->
@@ -400,8 +421,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=7"></script>
-  <script src="assets/js/api.js?v=7"></script>
-  <script src="assets/js/app.js?v=7"></script>
+  <script src="assets/js/config.js?v=8"></script>
+  <script src="assets/js/api.js?v=8"></script>
+  <script src="assets/js/app.js?v=8"></script>
 </body>
 </html>
