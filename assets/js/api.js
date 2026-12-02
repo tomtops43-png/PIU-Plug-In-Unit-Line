@@ -13,7 +13,17 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } },
     del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
   };
-  const K = { url: "piu.apiUrl", token: "piu.token", queue: "piu.queue", cache: "piu.cache", demo: "piu.demoDb" };
+  const K = { url: "piu.apiUrl", token: "piu.token", queue: "piu.queue", cache: "piu.cache", demo: "piu.demoDb", session: "piu.session", demoPins: "piu.demoPins" };
+  // signed session from the server login: { empId, session, exp }; every write carries it
+  const getSession = () => LS.get(K.session, null);
+  const setSession = (x) => (x ? LS.set(K.session, x) : LS.del(K.session));
+  async function sha256(text) {
+    if (!(window.crypto && crypto.subtle)) return "";
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  const PIN_RE = /^[0-9A-Za-z]{4,12}$/;
+  const SESSION_HOURS = 14;
 
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const apiUrl = () => (LS.get(K.url, "") || CFG.API_URL || "").trim();
@@ -58,7 +68,7 @@
     });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json();
-    if (!j.ok) throw Object.assign(new Error(j.error || "Server error"), { server: true });
+    if (!j.ok) throw Object.assign(new Error(j.error || "Server error"), { server: true, needPin: !!j.needPin });
     return j;
   }
 
@@ -94,13 +104,26 @@
   }
 
   // ---------------- demo backend ----------------
+  const DEMO_SEED = new Set(((window.PIU_DEMO || {}).users || []).map((u) => u.empId));
   const Demo = {
     db() { return Object.assign({ daily: [], fp: [], trace: [], ng: [], plan: [], downtime: [] }, LS.get(K.demo, {})); },
     save(db) { LS.set(K.demo, db); },
     bootstrap() { return { ok: true, master: window.PIU_DEMO.master, docs: window.PIU_DEMO.docs, demo: true }; },
-    login(empId) {
-      const u = window.PIU_DEMO.users.find((x) => x.empId === String(empId).trim());
-      return u ? { ok: true, user: normUser(u) } : { ok: false, error: "ไม่พบรหัสพนักงาน (DEMO: 1001, 1002 พนักงาน · 5001 QC · 9001 หัวหน้า · 9999 Admin)" };
+    // DEMO pins: sample users start with 1234, users added in DEMO set their own on first login
+    login(empId, pin, newPin) {
+      const id = String(empId).trim();
+      const u = window.PIU_DEMO.users.find((x) => x.empId === id);
+      if (!u) return { ok: false, error: "รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง (DEMO: 1001, 1002 พนักงาน · 5001 QC · 9001 หัวหน้า · 9999 Admin)" };
+      const pins = LS.get(K.demoPins, {});
+      const stored = id in pins ? pins[id] : DEMO_SEED.has(id) ? "1234" : "";
+      if (!stored) { if (!newPin) return { ok: false, needPin: true, error: "ตั้งรหัสผ่านใหม่ก่อนเข้าใช้งานครั้งแรก" }; }
+      else if (String(pin || "") !== stored) return { ok: false, error: "รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง" };
+      if (newPin) {
+        if (!PIN_RE.test(newPin)) return { ok: false, error: "รหัสผ่านต้องเป็นตัวเลขหรือตัวอักษร 4–12 ตัว" };
+        pins[id] = String(newPin); LS.set(K.demoPins, pins);
+      }
+      const exp = Date.now() + SESSION_HOURS * 3600000;
+      return { ok: true, user: normUser(u), session: "demo." + id + "." + exp, exp };
     },
     status(model, date, full) { return Object.assign({ ok: true }, computeStatus(this.db(), model, date || ymd(), full)); },
     trace(serial) {
@@ -120,6 +143,8 @@
         const x = Object.assign({}, job.data.user, { role: normRole(job.data.user.role) });
         const i = window.PIU_DEMO.users.findIndex((u) => u.empId === x.empId);
         if (i >= 0) window.PIU_DEMO.users[i] = x; else window.PIU_DEMO.users.push(x);
+        if (x.resetPin) { const pins = LS.get(K.demoPins, {}); pins[x.empId] = ""; LS.set(K.demoPins, pins); }
+        delete x.resetPin;
         return { ok: true, warnings: [], user: normUser(x) };
       }
       const perr = permError(normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId))), job.kind, job.data);
@@ -226,7 +251,7 @@
 
   async function sendJob(job) {
     if (isDemo()) { const r = Demo.submit(job); if (!r.ok) throw Object.assign(new Error(r.error), { server: true }); return r; }
-    return httpPost({ action: "submit", kind: job.kind, clientId: job.clientId, createdAt: job.createdAt, data: job.data });
+    return httpPost({ action: "submit", kind: job.kind, clientId: job.clientId, createdAt: job.createdAt, session: job.session || "", data: job.data });
   }
 
   async function flush() {
@@ -253,7 +278,8 @@
 
   /** Save a record: queue first, then try to send immediately. */
   async function submit(kind, data) {
-    const job = { kind, data, clientId: uid(), createdAt: new Date().toISOString() };
+    const ses = getSession();
+    const job = { kind, data, clientId: uid(), createdAt: new Date().toISOString(), session: ses && ses.empId === String(data.empId || "") ? ses.session : "" };
     setQueue(queue().concat(job));
     if (isDemo() || navigator.onLine) {
       try {
@@ -274,7 +300,6 @@
       let res;
       if (isDemo()) {
         res = action === "bootstrap" ? Demo.bootstrap()
-          : action === "login" ? Demo.login(params.empId)
           : action === "status" ? Demo.status(params.model)
           : action === "report" ? Demo.status(params.model, params.date, true)
           : action === "export" ? Demo.exportRows(params.date, params.model)
@@ -300,7 +325,17 @@
     users: () => read("users", {}, "users"),
     setApi(url, tok) { LS.set(K.url, (url || "").trim()); LS.set(K.token, (tok || "").trim()); },
     bootstrap: () => read("bootstrap", {}, "bootstrap"),
-    login: (empId) => read("login", { empId }, false),
+    // POST so the PIN never appears in a URL; never queued or cached
+    async login(empId, pin, newPin) {
+      const b = { empId: String(empId).trim(), pin: pin || "", newPin: newPin || "" };
+      if (isDemo()) {
+        const r = Demo.login(b.empId, b.pin, b.newPin);
+        if (!r.ok) throw Object.assign(new Error(r.error), { server: true, needPin: !!r.needPin });
+        return r;
+      }
+      return httpPost(Object.assign({ action: "login" }, b));
+    },
+    getSession, setSession, sha256, PIN_RE,
     status: (model) => read("status", { model }, "status." + model),
     trace: (serial) => read("trace", { serial }, false),
     report: (model, date) => read("report", { model, date }, "report." + model + "." + date),
