@@ -68,7 +68,7 @@
     trace: ["OP", "LEADER", "QC", "ADMIN"], daily: ["OP", "LEADER", "QC", "ADMIN"],
     andon_open: ["OP", "LEADER", "QC", "ADMIN"], andon_close: ["OP", "LEADER", "QC", "ADMIN"],
     fp: ["QC", "LEADER", "ADMIN"], ng: ["LEADER", "QC", "ADMIN"], plan: ["LEADER", "ADMIN"],
-    report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"]
+    report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"], user: ["ADMIN"]
   };
   function normRole(v) {
     const s = String(v || "").toUpperCase();
@@ -114,6 +114,14 @@
     },
     users() { return { ok: true, users: window.PIU_DEMO.users.map((u) => Object.assign({ active: true }, normUser(u))) }; },
     submit(job) {
+      if (job.kind === "user") { // DEMO: edit the sample list in memory
+        const actor = normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId)));
+        if (!can(actor, "user")) return { ok: false, error: "เพิ่ม / แก้ไขพนักงานได้เฉพาะผู้ดูแลระบบ (DEMO: เข้าสู่ระบบด้วย 9999)" };
+        const x = Object.assign({}, job.data.user, { role: normRole(job.data.user.role) });
+        const i = window.PIU_DEMO.users.findIndex((u) => u.empId === x.empId);
+        if (i >= 0) window.PIU_DEMO.users[i] = x; else window.PIU_DEMO.users.push(x);
+        return { ok: true, warnings: [], user: normUser(x) };
+      }
       const perr = permError(normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId))), job.kind, job.data);
       if (perr) return { ok: false, error: perr };
       const db = this.db();

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=6">
+  <link rel="stylesheet" href="assets/css/app.css?v=7">
 </head>
 <body>
   <div class="bg-grid" aria-hidden="true"></div>
@@ -286,7 +286,8 @@
     <!-- ============ TEAM / SKILL MATRIX ============ -->
     <section id="view-team" class="view">
       <div class="line-head"><div><h1>พนักงานและสิทธิ์ <span class="en">Skill matrix</span></h1><p class="muted">จากชีต Users: Role กำหนดสิทธิ์ใช้งาน, Stations คือสถานีที่ผ่านการอบรม (พนักงานสแกนได้เฉพาะสถานีที่ผ่าน)</p></div>
-        <button class="btn btn-ghost" id="teamReload">โหลดใหม่</button></div>
+        <div class="row gap-s wrap"><button class="btn btn-primary" id="teamAdd">+ เพิ่มพนักงาน</button><button class="btn btn-ghost" id="teamReload">โหลดใหม่</button></div></div>
+      <div class="banner warn" id="teamFirst" hidden>ยังไม่มีรายชื่อ: กด "+ เพิ่มพนักงาน" เพื่อสร้างผู้ดูแลระบบ (ADMIN) คนแรก แล้วเข้าสู่ระบบด้วยรหัสนั้นเพื่อเพิ่มคนอื่นต่อ</div>
       <div class="role-legend" id="roleLegend"></div>
       <div class="card"><div class="table-wrap"><table class="tbl skill-tbl" id="teamTable"></table></div></div>
     </section>
@@ -380,10 +381,27 @@
     </form>
   </dialog>
 
+  <!-- ============ USER EDIT ============ -->
+  <dialog id="userDlg" class="dlg">
+    <form class="dlg-body" id="userForm">
+      <h2 id="userDlgTitle">เพิ่มพนักงาน</h2>
+      <div class="row gap-s"><div class="w-full"><label class="lbl">รหัสพนักงาน (EmpID)</label><input id="uId" class="input mono" required maxlength="30" autocomplete="off"></div>
+        <div class="w-full"><label class="lbl">ชื่อ</label><input id="uName" class="input" required autocomplete="off"></div></div>
+      <label class="lbl">Role</label>
+      <div class="seg" id="uRole"><button type="button" data-r="OP">OP พนักงาน</button><button type="button" data-r="LEADER">LEADER</button><button type="button" data-r="QC">QC</button><button type="button" data-r="ADMIN">ADMIN</button></div>
+      <label class="lbl">สถานีที่ผ่านการอบรม (ใช้กับ OP)</label>
+      <div class="chips-pick" id="uStations"></div>
+      <div class="row gap-s"><div class="w-full"><label class="lbl">วันที่อบรม</label><input id="uTrained" type="date" class="input"></div>
+        <div class="w-full"><label class="lbl">สถานะ</label><div class="seg" id="uActive"><button type="button" data-a="Y">ใช้งาน</button><button type="button" data-a="N">ปิดใช้งาน</button></div></div></div>
+      <div id="userErr" class="err" hidden></div>
+      <div class="row gap-s end"><button type="button" class="btn btn-ghost" id="userCancel">ยกเลิก</button><button class="btn btn-primary" type="submit" id="userSave">บันทึก</button></div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=6"></script>
-  <script src="assets/js/api.js?v=6"></script>
-  <script src="assets/js/app.js?v=6"></script>
+  <script src="assets/js/config.js?v=7"></script>
+  <script src="assets/js/api.js?v=7"></script>
+  <script src="assets/js/app.js?v=7"></script>
 </body>
 </html>

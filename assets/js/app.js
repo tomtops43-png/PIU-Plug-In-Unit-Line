@@ -743,11 +743,52 @@
       catch (e) { $("#teamTable").innerHTML = `<tr><td class="empty">โหลดรายชื่อไม่ได้: ${esc(e.message)}<br>ต้องอัปเดต Code.gs ใน Apps Script เป็นเวอร์ชันล่าสุดก่อน</td></tr>`; return; }
     }
     const sts = S.stations.map((x) => x.code);
+    const isAdmin = API.can(S.user, "user");
+    $("#teamFirst").hidden = S.team.length > 0;
+    $("#teamAdd").hidden = !(isAdmin || !S.team.length);
     const rows = S.team.map(API.normUser).sort((a, b) => ROLE_SORT.indexOf(a.role) - ROLE_SORT.indexOf(b.role) || String(a.empId).localeCompare(String(b.empId)));
     $("#teamTable").innerHTML = `<thead><tr><th>รหัส</th><th>ชื่อ</th><th>Role</th>${sts.map((c) => `<th>${esc(c)}</th>`).join("")}<th>อบรมเมื่อ</th></tr></thead><tbody>` +
-      (rows.length ? rows.map((u) => `<tr class="${u.active === false ? "off" : ""}"><td class="mono">${esc(u.empId)}</td><td>${esc(u.name)}</td><td><span class="role-tag r-${u.role}">${u.role}</span></td>` +
+      (rows.length ? rows.map((u) => `<tr class="${u.active === false ? "off" : ""} ${isAdmin ? "editable" : ""}" data-emp="${esc(u.empId)}"><td class="mono">${esc(u.empId)}</td><td>${esc(u.name)}</td><td><span class="role-tag r-${u.role}">${u.role}</span></td>` +
         sts.map((c) => API.canStation(u, c) ? `<td class="yes">✓</td>` : `<td class="no">·</td>`).join("") + `<td class="mono">${esc(u.trainedDate || "")}</td></tr>`).join("")
         : `<tr><td colspan="${sts.length + 4}" class="empty">ยังไม่มีรายชื่อในชีต Users</td></tr>`) + "</tbody>";
+  }
+
+  // ---------- add / edit user (ADMIN, or the first ADMIN while the list is empty) ----------
+  let userEdit = null;
+  function openUserDlg(u) {
+    const first = !(S.team || []).length;
+    if (!first && !requireUser(() => openUserDlg(u), "user")) return;
+    userEdit = u ? API.normUser(u) : { empId: "", name: "", role: first ? "ADMIN" : "OP", stations: ["ALL"], trainedDate: "", active: true };
+    $("#userDlgTitle").textContent = u ? "แก้ไขพนักงาน" : first ? "สร้างผู้ดูแลระบบคนแรก" : "เพิ่มพนักงาน";
+    $("#uId").value = userEdit.empId; $("#uId").readOnly = !!u; $("#uName").value = userEdit.name || "";
+    $("#uTrained").value = String(userEdit.trainedDate || "").slice(0, 10);
+    $("#userErr").hidden = true;
+    renderUserDlg();
+    $("#userDlg").showModal(); setTimeout(() => (u ? $("#uName") : $("#uId")).focus(), 50);
+  }
+  function renderUserDlg() {
+    const first = !(S.team || []).length;
+    $$("#uRole button").forEach((b) => { b.classList.toggle("active", b.dataset.r === userEdit.role); b.disabled = first && b.dataset.r !== "ADMIN"; });
+    $$("#uActive button").forEach((b) => b.classList.toggle("active", (b.dataset.a === "Y") === (userEdit.active !== false)));
+    const all = userEdit.stations.includes("ALL");
+    $("#uStations").innerHTML = `<button type="button" data-st="ALL" class="${all ? "on" : ""}">ทุกสถานี</button>` +
+      S.stations.map((x) => `<button type="button" data-st="${esc(x.code)}" class="${!all && userEdit.stations.includes(x.code) ? "on" : ""}">${esc(x.code)}</button>`).join("");
+  }
+  async function saveUser(e) {
+    e.preventDefault();
+    const x = { empId: $("#uId").value.trim(), name: $("#uName").value.trim(), role: userEdit.role, stations: userEdit.stations.length ? userEdit.stations : ["ALL"],
+                trainedDate: $("#uTrained").value, active: userEdit.active !== false };
+    if (!x.empId || !x.name) return;
+    if (!userEdit.empId && (S.team || []).some((t) => String(t.empId) === x.empId)) { $("#userErr").textContent = "รหัสนี้มีอยู่แล้ว แตะที่แถวในตารางเพื่อแก้ไข"; $("#userErr").hidden = false; return; }
+    $("#userSave").disabled = true;
+    try {
+      await API.submit("user", { empId: S.user ? S.user.empId : "", name: S.user ? S.user.name : "", user: x });
+      $("#userDlg").close(); toast("บันทึก " + x.name + " แล้ว", "ok");
+      if (S.user && S.user.empId === x.empId) { S.user = API.normUser(Object.assign({}, S.user, x)); LS.set("piu.user", S.user); renderUser(); }
+      await loadTeam(true);
+      if (!S.user && x.role === "ADMIN") toast("สร้าง ADMIN แล้ว เข้าสู่ระบบด้วยรหัส " + x.empId + " เพื่อเพิ่มคนอื่น", "ok");
+    } catch (err) { $("#userErr").textContent = err.message; $("#userErr").hidden = false; }
+    finally { $("#userSave").disabled = false; }
   }
 
   // andon timers tick
@@ -780,6 +821,7 @@
       S.user = API.normUser(res.user); LS.set("piu.user", S.user);
       const known = LS.get("piu.knownUsers", {}); known[S.user.empId] = S.user; LS.set("piu.knownUsers", known);
       $("#loginDlg").close(); renderUser(); toast("สวัสดี " + S.user.name, "ok");
+      if (S.view === "team") loadTeam();
       if (afterLogin) { const f = afterLogin; afterLogin = null; f(); }
     } catch (err) {
       const known = LS.get("piu.knownUsers", {})[id];
@@ -879,6 +921,23 @@
     $("#themeSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-theme]"); if (!b) return; setTheme(b.dataset.theme); $$("#themeSeg button").forEach((x) => x.classList.toggle("active", x === b)); });
     $("#adminLogin").onclick = () => { $("#setDlg").close(); afterLogin = openSettings; openLogin("ต้องใช้สิทธิ์ ผู้ดูแลระบบ"); };
     $("#teamReload").onclick = () => loadTeam(true);
+    $("#teamAdd").onclick = () => openUserDlg(null);
+    $("#teamTable").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-emp]"); if (!tr || !API.can(S.user, "user")) return; openUserDlg((S.team || []).find((u) => String(u.empId) === tr.dataset.emp)); });
+    $("#userForm").addEventListener("submit", saveUser);
+    $("#userCancel").onclick = () => $("#userDlg").close();
+    $("#uRole").addEventListener("click", (e) => { const b = e.target.closest("[data-r]"); if (!b || b.disabled) return; userEdit.role = b.dataset.r; renderUserDlg(); });
+    $("#uActive").addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (!b) return; userEdit.active = b.dataset.a === "Y"; renderUserDlg(); });
+    $("#uStations").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-st]"); if (!b) return;
+      const st = b.dataset.st;
+      if (st === "ALL") userEdit.stations = ["ALL"];
+      else {
+        const cur = userEdit.stations.filter((x) => x !== "ALL");
+        userEdit.stations = cur.includes(st) ? cur.filter((x) => x !== st) : cur.concat(st).sort();
+        if (!userEdit.stations.length) userEdit.stations = ["ALL"];
+      }
+      renderUserDlg();
+    });
     $("#setSave").onclick = async () => {
       if ($("#apiBox").hidden) { $("#setDlg").close(); return; }
       API.setApi($("#setUrl").value, $("#setToken").value);
