@@ -259,6 +259,9 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
   background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 10px 30px -10px var(--accent-glow);
 }
 .station-name { font-size: 22px; font-weight: 700; }
+.station-title { min-width: 0; max-width: 100%; }
+.station-title > div:last-child { min-width: 0; }
+#stModel { overflow-wrap: anywhere; }
 .station-nav { display: flex; gap: 8px; }
 .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 16px; scrollbar-width: none; }
 .tabs button {
@@ -433,6 +436,24 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
 .doc-card:hover { border-color: var(--accent); transform: translateY(-2px); }
 .doc-ico { width: 48px; height: 56px; border-radius: 8px; display: grid; place-items: center; font: 700 12px var(--mono); color: #fff; background: linear-gradient(160deg, var(--ng), #9f1239); }
 .doc-ico.en { background: linear-gradient(160deg, var(--accent-2), #1e3a8a); }
+.doc-ico.t-ows { background: linear-gradient(160deg, #0891b2, #155e75); }
+.doc-ico.t-wi { background: linear-gradient(160deg, #0ea5e9, #075985); }
+.doc-ico.t-fp { background: linear-gradient(160deg, #16a34a, #14532d); }
+.doc-ico.t-ok { background: linear-gradient(160deg, #65a30d, #365314); }
+.doc-ico.t-test { background: linear-gradient(160deg, #7c3aed, #4c1d95); }
+.doc-ico.t-man { background: linear-gradient(160deg, #6366f1, #312e81); }
+.doc-ico.t-cpk { background: linear-gradient(160deg, #2563eb, #1e3a8a); }
+.doc-ico.t-daily { background: linear-gradient(160deg, #d97706, #78350f); }
+.doc-ico.t-safe { background: linear-gradient(160deg, #e11d48, #881337); }
+.doc-ico.t-eq { background: linear-gradient(160deg, #475569, #1e293b); }
+.doc-ico.t-flow, .doc-ico.t-fmea, .doc-ico.t-x { background: linear-gradient(160deg, #64748b, #334155); }
+.doc-sections { display: grid; gap: 22px; }
+.doc-sec h4 { margin: 0 0 10px; font-size: 16px; display: flex; align-items: baseline; gap: 8px; }
+.doc-sec h4 .en { color: var(--muted); font-weight: 500; font-size: 13px; }
+.doc-sec h4 em, #docTypes em { font-style: normal; font: 600 12px var(--mono); color: var(--muted); }
+#docTypes { margin: 0 0 18px; }
+#docTypes button.active { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; color: #fff; }
+#docTypes button.active em { color: rgba(255,255,255,.85); }
 .doc-card b { display: block; font-size: 15px; }
 .doc-card span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
 
