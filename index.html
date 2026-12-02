@@ -120,7 +120,15 @@
         <button data-tab="daily"><svg viewBox="0 0 24 24" class="ico"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg>Daily Check<span class="tab-dot" id="dotDaily"></span></button>
         <button data-tab="fp"><svg viewBox="0 0 24 24" class="ico"><path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z"/></svg>First Piece<span class="tab-dot" id="dotFp"></span></button>
         <button data-tab="scan"><svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>สแกน Serial</button>
+        <button data-tab="docs"><svg viewBox="0 0 24 24" class="ico"><path d="M3 7h6l2 2h10v10H3z"/></svg>เอกสาร<span class="nav-badge" id="stDocCount" hidden></span></button>
       </nav>
+
+      <!-- STATION DOCS -->
+      <div class="tab-panel" data-panel="docs">
+        <div class="card"><div class="card-head"><h3>เอกสารของสถานีนี้ <span class="en">Station documents</span></h3></div>
+          <div id="stDocGrid" class="doc-sections"></div>
+        </div>
+      </div>
 
       <!-- OWS -->
       <div class="tab-panel active" data-panel="ows">
@@ -268,9 +276,10 @@
 
     <!-- ============ DOCUMENTS ============ -->
     <section id="view-docs" class="view">
-      <div class="line-head"><div><h1>คลังเอกสาร <span class="en">Documents</span></h1><p class="muted">เอกสารฉบับล่าสุดจาก Google Drive (ชีต DocIndex)</p></div>
+      <div class="line-head"><div><h1>คลังเอกสาร <span class="en">Documents</span></h1><p class="muted">เอกสารฉบับล่าสุดจาก Google Drive (ชีต DocIndex): OWS, First Piece, OK First Part, Testing Parameter, CPK, ใบตรวจเช็ค และอื่นๆ</p></div>
         <div class="row gap-s wrap"><input id="docSearch" class="input w-search" placeholder="ค้นหา เช่น ST.05, Torque, EN"><div class="seg" id="docLang"><button data-l="" class="active">ทั้งหมด</button><button data-l="TH">TH</button><button data-l="EN">EN</button></div></div></div>
-      <div id="docGrid" class="doc-grid"></div>
+      <div class="chips-pick" id="docTypes"></div>
+      <div id="docGrid" class="doc-sections"></div>
     </section>
   </main>
 

@@ -434,43 +434,52 @@ function setupSheets() {
 }
 
 /**
- * Fills DocIndex from a Google Drive folder of OWS PDFs.
- * File names must look like:  OWS_<Model>_<ST.0x>_<TH|EN>_<Rev>.pdf
- *   e.g. OWS_KSB100DTR48S332-7978-3_ST.01_TH_Rev0.pdf
- * Put the folder ID (from the folder URL) in Script Properties as OWS_FOLDER_ID,
- * or edit the line below, then run syncDocIndex. Existing rows with the same
- * Model/Station/Lang/Rev are updated, new files are added.
- * SHARE_LINK = true makes each file "anyone with the link can view" so tablets
- * that are not signed in to Google can still open the OWS.
+ * Fills DocIndex from the Drive folder(s) in Script Properties OWS_FOLDER_ID (and optional DOCS_FOLDER_ID).
+ * File name: <DocType>_<Model|ALL>_<ST.0x|ALL>_<TH|EN|ALL>_<Rev>.pdf
+ *   OWS_KSB100DTR48S332-7978-3_ST.03_TH_Rev0.pdf
+ *   FP_KSB125HD402-8515-2_ALL_TH_v5.pdf      DAILY_ALL_ALL_TH_v2.pdf
+ * DocType: OWS, WI, FP, OK1ST, TESTPARAM, MANUAL, CPK, DAILY, SAFETY, EQUIP, FLOW, PFMEA (any other word works too)
+ * Sub-folders (2 levels) are read too. Rows with the same Model/Station/Lang/DocType/Rev are updated.
+ * SHARE_LINK = true makes each file "anyone with the link can view" so tablets not signed in can open it.
  */
 function syncDocIndex() {
   var SHARE_LINK = true;
-  var folderId = PropertiesService.getScriptProperties().getProperty('OWS_FOLDER_ID') || '';
-  if (!folderId) throw new Error('ใส่ OWS_FOLDER_ID ใน Script Properties ก่อน');
+  var props = PropertiesService.getScriptProperties();
+  var folderIds = [props.getProperty('OWS_FOLDER_ID'), props.getProperty('DOCS_FOLDER_ID')].filter(function (x) { return x; });
+  if (!folderIds.length) throw new Error('ใส่ OWS_FOLDER_ID ใน Script Properties ก่อน');
   var docNo = {};
   rows_('Master').forEach(function (r) { if (String(r.Type).toUpperCase() === 'MODEL') docNo[str_(r.Model)] = str_(r.Note); });
   var sh = sheet_('DocIndex');
   var data = sh.getDataRange().getValues();
-  var key = function (m, s, l, rev) { return [m, s, l, rev].join('|'); };
+  var key = function (m, s, l, t, rev) { return [m, s, l, String(t || 'OWS').toUpperCase(), rev].join('|'); };
   var index = {};
-  for (var i = 1; i < data.length; i++) index[key(data[i][0], data[i][1], data[i][2], data[i][5])] = i + 1;
-  var files = DriveApp.getFolderById(folderId).getFiles();
-  var added = 0, updated = 0, skipped = [];
-  while (files.hasNext()) {
-    var f = files.next();
-    // tolerant: spaces or "-" as separators, ST1 / ST.1 / ST.01, a " (1)" copy suffix, .pdf optional
-    var name = f.getName().trim().replace(/\.pdf$/i, '').replace(/\s*\(\d+\)$/, '');
-    var m = name.match(/^OWS[_\s-]+(.+?)[_\s-]+ST\.?\s*0*(\d{1,2})[_\s-]+(TH|EN)[_\s-]+(Rev[\w.]*)$/i);
-    if (!m) { skipped.push(f.getName()); continue; }
-    var model = m[1].trim(), station = 'ST.' + ('0' + m[2]).slice(-2), rev = 'Rev' + m[4].slice(3);
-    if (SHARE_LINK) { try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {} }
-    var row = [model, station, m[3].toUpperCase(), 'OWS', docNo[model] || '', rev, f.getUrl(), Utilities.formatDate(f.getLastUpdated(), TZ, 'yyyy-MM-dd HH:mm'), 'Y'];
-    var k = key(row[0], row[1], row[2], row[5]);
-    if (index[k]) { sh.getRange(index[k], 1, 1, row.length).setValues([row]); updated++; }
-    else { sh.appendRow(row); index[k] = sh.getLastRow(); added++; }
-  }
+  for (var i = 1; i < data.length; i++) index[key(data[i][0], data[i][1], data[i][2], data[i][3], data[i][5])] = i + 1;
+  var added = 0, updated = 0, skipped = [], seenFolder = {};
+  var walk = function (folder, depth) {
+    if (seenFolder[folder.getId()]) return; seenFolder[folder.getId()] = true;
+    var files = folder.getFiles();
+    while (files.hasNext()) {
+      var f = files.next();
+      // tolerant: spaces or "-" as separators, ST1 / ST.1 / ST.01, a " (1)" copy suffix, .pdf optional
+      var name = f.getName().trim().replace(/\.pdf$/i, '').replace(/\s*\(\d+\)$/, '');
+      var m = name.match(/^([A-Za-z0-9]+)[_\s]+(.+?)[_\s]+(ST\.?\s*0*\d{1,2}|ALL)[_\s]+(TH|EN|ALL)[_\s]+((?:Rev|v)[\w.]*)$/i);
+      if (!m) { skipped.push(f.getName()); continue; }
+      var type = m[1].toUpperCase();
+      var model = /^ALL$/i.test(m[2].trim()) ? '*' : m[2].trim();
+      var station = /^ALL$/i.test(m[3]) ? '*' : 'ST.' + ('0' + m[3].replace(/\D/g, '')).slice(-2);
+      var lang = /^ALL$/i.test(m[4]) ? '' : m[4].toUpperCase();
+      var rev = m[5].replace(/^rev/i, 'Rev').replace(/^V/, 'v');
+      if (SHARE_LINK) { try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {} }
+      var row = [model, station, lang, type, docNo[model] || '', rev, f.getUrl(), Utilities.formatDate(f.getLastUpdated(), TZ, 'yyyy-MM-dd HH:mm'), 'Y'];
+      var k = key(row[0], row[1], row[2], row[3], row[5]);
+      if (index[k]) { sh.getRange(index[k], 1, 1, row.length).setValues([row]); updated++; }
+      else { sh.appendRow(row); index[k] = sh.getLastRow(); added++; }
+    }
+    if (depth < 2) { var subs = folder.getFolders(); while (subs.hasNext()) walk(subs.next(), depth + 1); }
+  };
+  folderIds.forEach(function (id) { walk(DriveApp.getFolderById(id), 0); });
   Logger.log('DocIndex: added ' + added + ', updated ' + updated + ', skipped ' + skipped.length);
-  if (skipped.length) Logger.log('ชื่อไฟล์ไม่ตรงรูปแบบ OWS_<รุ่น>_<ST.0x>_<TH|EN>_<Rev>.pdf:\n' + skipped.join('\n'));
+  if (skipped.length) Logger.log('ชื่อไฟล์ไม่ตรงรูปแบบ <ชนิด>_<รุ่น|ALL>_<ST.0x|ALL>_<TH|EN|ALL>_<Rev>.pdf:\n' + skipped.join('\n'));
   var models = Object.keys(docNo);
   if (models.length) Logger.log('รหัสรุ่นในชีต Master (ต้องตรงกับชื่อไฟล์): ' + models.join(', '));
 }

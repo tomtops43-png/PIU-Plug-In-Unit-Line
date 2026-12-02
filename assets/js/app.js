@@ -13,7 +13,7 @@
     station: null, tab: "ows", lang: LS.get("piu.lang", "TH"),
     shift: null, status: null,
     daily: {}, fp: {}, scanRes: "OK",
-    view: "line", ngFilter: "open", docLang: "", report: null
+    view: "line", ngFilter: "open", docLang: "", docType: "", report: null
   };
 
   // ======================= utilities =======================
@@ -186,7 +186,7 @@
     $("#stName").textContent = info.name;
     $("#stModel").textContent = S.model + (info.desc ? " · " + info.desc : "");
     S.daily = {}; S.fp = {};
-    renderOws(); renderDaily(); renderFp(); renderScanFeed(); renderStationDots();
+    renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderScanFeed(); renderStationDots();
     setTab(S.tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
     history.replaceState(null, "", "#" + encodeURIComponent(S.model) + "/" + code);
@@ -657,17 +657,61 @@
   }
 
   // ---------- DOCUMENTS ----------
+  // ---------- documents (any DocType) ----------
+  const DOC_TYPES = {
+    OWS: { th: "OWS ขั้นตอนการทำงาน", en: "Operator Work Sheet", c: "ows" },
+    WI: { th: "Work Instruction", en: "WI", c: "wi" },
+    FP: { th: "First Piece Checklist", en: "First Piece", c: "fp" },
+    OK1ST: { th: "OK First Part", en: "OK 1st Part / Reverse FMEA", c: "ok" },
+    TESTPARAM: { th: "Testing Parameter", en: "Test parameter check sheet", c: "test" },
+    MANUAL: { th: "คู่มือเครื่อง / อุปกรณ์", en: "Manual", c: "man" },
+    CPK: { th: "CPK เครื่องมือขันแรงบิด", en: "CPK Torque Tool", c: "cpk" },
+    DAILY: { th: "ใบตรวจเช็คประจำวัน", en: "Daily check sheet", c: "daily" },
+    SAFETY: { th: "ป้ายเตือน / ความปลอดภัย", en: "Safety", c: "safe" },
+    EQUIP: { th: "อุปกรณ์ / เครื่องมือ", en: "Equipment list", c: "eq" },
+    FLOW: { th: "Flow chart / ลำดับงาน", en: "Process flow", c: "flow" },
+    PFMEA: { th: "PFMEA / Control Plan", en: "PFMEA", c: "fmea" }
+  };
+  const docTypeOf = (d) => String(d.docType || "OWS").toUpperCase().trim() || "OWS";
+  const docLabel = (t) => (DOC_TYPES[t] || { th: t, en: "" });
+  const typeOrder = (t) => { const i = Object.keys(DOC_TYPES).indexOf(t); return i < 0 ? 99 : i; };
+  // newest Rev per type + model + station + language
+  function latestDocs(list) {
+    list = list.slice().sort((a, b) => typeOrder(docTypeOf(a)) - typeOrder(docTypeOf(b)) || String(nStation(a.station)).localeCompare(String(nStation(b.station))) || String(a.lang).localeCompare(String(b.lang)) || (revNum(b.rev) - revNum(a.rev)) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const seen = new Set();
+    return list.filter((d) => { const k = [docTypeOf(d), nModel(d.model), nStation(d.station), nLang(d.lang)].join("|"); if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+  function docCard(d) {
+    const t = docTypeOf(d), L = docLabel(t), lang = nLang(d.lang);
+    const st = !String(d.station || "").trim() || d.station === "*" ? "ทุกสถานี" : nStation(d.station);
+    return `<a class="doc-card" href="${esc(d.url)}" target="_blank" rel="noopener">
+        <div class="doc-ico t-${esc((DOC_TYPES[t] || {}).c || "x")}">${esc(lang || "PDF")}</div>
+        <div><b>${esc(L.th)} · ${esc(st)}</b><span>${esc([d.docNo, d.rev, d.updatedAt && String(d.updatedAt).slice(0, 10)].filter(Boolean).join(" · "))}</span></div></a>`;
+  }
+  function docSections(list) {
+    const groups = {};
+    list.forEach((d) => { (groups[docTypeOf(d)] = groups[docTypeOf(d)] || []).push(d); });
+    return Object.keys(groups).sort((a, b) => typeOrder(a) - typeOrder(b)).map((t) =>
+      `<section class="doc-sec"><h4>${esc(docLabel(t).th)} <span class="en">${esc(docLabel(t).en)}</span><em>${groups[t].length}</em></h4><div class="doc-grid">${groups[t].map(docCard).join("")}</div></section>`).join("");
+  }
+  const usable = (d) => d.url && isActive(d) && anyOr(d.model, nModel, S.model);
+  function renderStationDocs() {
+    const list = latestDocs(S.docs.filter((d) => usable(d) && docTypeOf(d) !== "OWS" && anyOr(d.station, nStation, S.station)));
+    $("#stDocCount").hidden = !list.length; $("#stDocCount").textContent = list.length;
+    $("#stDocGrid").innerHTML = list.length ? docSections(list)
+      : `<div class="empty">ยังไม่มีเอกสารอื่นสำหรับ ${esc(S.model)} / ${esc(S.station)}<br>อัปโหลดไฟล์ไป Google Drive แล้วรัน syncDocIndex (ดูคู่มือ)</div>`;
+  }
   function renderDocs() {
     const q = ($("#docSearch").value || "").trim().toLowerCase();
-    const list = S.docs.filter((d) => d.url && String(d.active).toUpperCase() !== "N" && match(d.model, S.model) && (!S.docLang || String(d.lang).toUpperCase() === S.docLang))
-      .filter((d) => !q || [d.station, d.lang, d.docType, d.docNo, d.rev, d.title].join(" ").toLowerCase().includes(q))
-      .sort((a, b) => String(a.station).localeCompare(String(b.station)) || String(a.lang).localeCompare(String(b.lang)) || (revNum(b.rev) - revNum(a.rev)));
-    const seen = new Set();
-    const latest = list.filter((d) => { const k = [d.docType, d.station, d.lang].join("|"); if (seen.has(k)) return false; seen.add(k); return true; });
-    $("#docGrid").innerHTML = latest.length ? latest.map((d) => `<a class="doc-card" href="${esc(d.url)}" target="_blank" rel="noopener">
-        <div class="doc-ico ${String(d.lang).toUpperCase() === "EN" ? "en" : ""}">${esc(d.lang || "PDF")}</div>
-        <div><b>${esc(d.docType || "OWS")} · ${esc(d.station === "*" ? "ทุกสถานี" : d.station)}</b><span>${esc([d.docNo, d.rev, d.updatedAt && String(d.updatedAt).slice(0, 10)].filter(Boolean).join(" · "))}</span></div></a>`).join("")
-      : `<div class="empty">ยังไม่มีเอกสารในชีต DocIndex สำหรับ ${esc(S.model)}<br>อัปโหลด OWS ไป Google Drive แล้วรัน syncDocIndex (ดูคู่มือ)</div>`;
+    const all = latestDocs(S.docs.filter(usable));
+    const types = [...new Set(all.map(docTypeOf))].sort((a, b) => typeOrder(a) - typeOrder(b));
+    if (S.docType && !types.includes(S.docType)) S.docType = "";
+    $("#docTypes").innerHTML = types.length > 1 ? [`<button data-t="" class="${S.docType ? "" : "active"}">ทั้งหมด <em>${all.length}</em></button>`]
+      .concat(types.map((t) => `<button data-t="${esc(t)}" class="${S.docType === t ? "active" : ""}">${esc(docLabel(t).th)} <em>${all.filter((d) => docTypeOf(d) === t).length}</em></button>`)).join("") : "";
+    const list = all.filter((d) => (!S.docType || docTypeOf(d) === S.docType) && (!S.docLang || !nLang(d.lang) || nLang(d.lang) === S.docLang))
+      .filter((d) => !q || [d.station, d.lang, d.docType, docLabel(docTypeOf(d)).th, docLabel(docTypeOf(d)).en, d.docNo, d.rev].join(" ").toLowerCase().includes(q));
+    $("#docGrid").innerHTML = list.length ? docSections(list)
+      : `<div class="empty">ยังไม่มีเอกสารในชีต DocIndex สำหรับ ${esc(S.model)}<br>อัปโหลดไฟล์ไป Google Drive แล้วรัน syncDocIndex (ดูคู่มือ)</div>`;
   }
 
   // andon timers tick
@@ -776,6 +820,7 @@
     $("#repCsv").onclick = exportCsv;
     $("#repPrint").onclick = () => window.print();
     $("#docSearch").addEventListener("input", renderDocs);
+    $("#docTypes").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; S.docType = b.dataset.t; renderDocs(); });
     $("#docLang").addEventListener("click", (e) => { const b = e.target.closest("[data-l]"); if (!b) return; S.docLang = b.dataset.l; $$("#docLang button").forEach((x) => x.classList.toggle("active", x === b)); renderDocs(); });
     $("#defectChips").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $$("#defectChips button").forEach((x) => x.classList.toggle("sel", x === b)); $("#scanRemark").value = b.textContent; $("#scanInput").focus(); });
     $("#camBtn").onclick = () => (camStream ? stopCam() : startCam());
