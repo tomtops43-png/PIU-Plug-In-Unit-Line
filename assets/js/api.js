@@ -62,6 +62,37 @@
     return j;
   }
 
+  // ---------------- roles + skill matrix (same rules as gas/Code.gs) ----------------
+  const ROLE_TH = { OP: "พนักงาน", LEADER: "หัวหน้าไลน์", QC: "QC", ADMIN: "ผู้ดูแลระบบ" };
+  const PERM = {
+    trace: ["OP", "LEADER", "QC", "ADMIN"], daily: ["OP", "LEADER", "QC", "ADMIN"],
+    andon_open: ["OP", "LEADER", "QC", "ADMIN"], andon_close: ["OP", "LEADER", "QC", "ADMIN"],
+    fp: ["QC", "LEADER", "ADMIN"], ng: ["LEADER", "QC", "ADMIN"], plan: ["LEADER", "ADMIN"],
+    report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"]
+  };
+  function normRole(v) {
+    const s = String(v || "").toUpperCase();
+    if (/ADMIN|ผู้ดูแล/.test(s)) return "ADMIN";
+    if (/QC|QA|QUALITY/.test(s)) return "QC";
+    if (/LEAD|SUP|หัวหน้า/.test(s)) return "LEADER";
+    return "OP";
+  }
+  function normStations(v) {
+    if (Array.isArray(v)) return v.length ? v : ["ALL"];
+    const s = String(v || "").trim();
+    if (!s || /^(ALL|\*|ทั้งหมด)$/i.test(s)) return ["ALL"];
+    return s.split(/[,;\s/]+/).filter(Boolean).map((x) => { const m = x.toUpperCase().match(/^(?:ST\.?)?0*(\d{1,2})$/); return m ? "ST." + m[1].padStart(2, "0") : x.toUpperCase(); });
+  }
+  const normUser = (u) => u && Object.assign({}, u, { role: normRole(u.role), stations: normStations(u.stations) });
+  const can = (u, what) => !!u && (PERM[what] || ["ADMIN"]).includes(normRole(u.role));
+  const canStation = (u, st) => !!u && (normRole(u.role) !== "OP" || normStations(u.stations).includes("ALL") || normStations(u.stations).includes(st));
+  function permError(u, kind, d) {
+    if (!u) return "ผู้ใช้ " + (d.empId || "") + " ไม่มีสิทธิ์บันทึก";
+    if (!can(u, kind)) return `${u.name} (${ROLE_TH[normRole(u.role)]}) ไม่มีสิทธิ์ทำรายการนี้ ต้องเป็น ${PERM[kind].map((r) => ROLE_TH[r]).join(" / ")}`;
+    if (kind === "trace" && !canStation(u, d.station)) return `${u.name} ยังไม่ผ่านการอบรมสถานี ${d.station} (ดูคอลัมน์ Stations ในชีต Users)`;
+    return "";
+  }
+
   // ---------------- demo backend ----------------
   const Demo = {
     db() { return Object.assign({ daily: [], fp: [], trace: [], ng: [], plan: [], downtime: [] }, LS.get(K.demo, {})); },
@@ -69,7 +100,7 @@
     bootstrap() { return { ok: true, master: window.PIU_DEMO.master, docs: window.PIU_DEMO.docs, demo: true }; },
     login(empId) {
       const u = window.PIU_DEMO.users.find((x) => x.empId === String(empId).trim());
-      return u ? { ok: true, user: u } : { ok: false, error: "ไม่พบรหัสพนักงาน (DEMO ใช้ 1001 หรือ 9001)" };
+      return u ? { ok: true, user: normUser(u) } : { ok: false, error: "ไม่พบรหัสพนักงาน (DEMO: 1001, 1002 พนักงาน · 5001 QC · 9001 หัวหน้า · 9999 Admin)" };
     },
     status(model, date, full) { return Object.assign({ ok: true }, computeStatus(this.db(), model, date || ymd(), full)); },
     trace(serial) {
@@ -81,7 +112,10 @@
         .map((r) => [r.date, r.time, r.shift || "", r.serial, r.model, r.station, r.result, r.empId, r.name, r.remark || "", ""]);
       return { ok: true, header: ["Date", "Time", "Shift", "Serial", "Model", "Station", "Result", "EmpID", "Name", "Remark", "Warning"], rows };
     },
+    users() { return { ok: true, users: window.PIU_DEMO.users.map((u) => Object.assign({ active: true }, normUser(u))) }; },
     submit(job) {
+      const perr = permError(normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId))), job.kind, job.data);
+      if (perr) return { ok: false, error: perr };
       const db = this.db();
       const d = job.data; const now = new Date(job.createdAt || Date.now());
       const base = { clientId: job.clientId, ts: now.toISOString(), date: ymd(now), time: hm(now) };
@@ -183,7 +217,7 @@
   function setQueue(q) { LS.set(K.queue, q); listeners.forEach((fn) => fn(q.length)); }
 
   async function sendJob(job) {
-    if (isDemo()) return Demo.submit(job);
+    if (isDemo()) { const r = Demo.submit(job); if (!r.ok) throw Object.assign(new Error(r.error), { server: true }); return r; }
     return httpPost({ action: "submit", kind: job.kind, clientId: job.clientId, createdAt: job.createdAt, data: job.data });
   }
 
@@ -236,7 +270,8 @@
           : action === "status" ? Demo.status(params.model)
           : action === "report" ? Demo.status(params.model, params.date, true)
           : action === "export" ? Demo.exportRows(params.date, params.model)
-          : action === "trace" ? Demo.trace(params.serial) : { ok: false, error: "unknown" };
+          : action === "trace" ? Demo.trace(params.serial)
+          : action === "users" ? Demo.users() : { ok: false, error: "unknown" };
         if (!res.ok) throw Object.assign(new Error(res.error), { server: true });
       } else {
         res = await httpGet(Object.assign({ action }, params));
@@ -253,6 +288,8 @@
 
   window.PIU_API = {
     LS, K, uid, isDemo, apiUrl, token, evalItem, ymd, hm, stationIndex,
+    ROLE_TH, PERM, normRole, normStations, normUser, can, canStation,
+    users: () => read("users", {}, "users"),
     setApi(url, tok) { LS.set(K.url, (url || "").trim()); LS.set(K.token, (tok || "").trim()); },
     bootstrap: () => read("bootstrap", {}, "bootstrap"),
     login: (empId) => read("login", { empId }, false),

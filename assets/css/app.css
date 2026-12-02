@@ -508,3 +508,18 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
   .kpi-val { font-size: 30px; }
   #userText { display: none; }
 }
+
+/* ---------- roles + skill matrix ---------- */
+.grid-gap { display: grid; gap: 12px; }
+.banner.warn { background: var(--warn-soft); color: var(--warn); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.role-tag { font: 700 10px var(--mono); letter-spacing: .06em; padding: 2px 6px; border-radius: 6px; margin-left: 6px; color: #fff; background: var(--idle); }
+.role-tag.r-OP { background: #64748b; } .role-tag.r-LEADER { background: #2563eb; } .role-tag.r-QC { background: #16a34a; } .role-tag.r-ADMIN { background: #7c3aed; }
+.role-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.role-legend > div { padding: 12px 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.role-legend b { display: block; color: var(--text); font-size: 14px; margin-bottom: 4px; }
+.skill-tbl td, .skill-tbl th { text-align: center; white-space: nowrap; }
+.skill-tbl td:nth-child(-n+3), .skill-tbl th:nth-child(-n+3) { text-align: left; }
+.skill-tbl .yes { color: var(--ok); font-weight: 800; }
+.skill-tbl .no { color: var(--idle); }
+.skill-tbl tr.off td { opacity: .45; }
+.mainnav button.locked { opacity: .55; }

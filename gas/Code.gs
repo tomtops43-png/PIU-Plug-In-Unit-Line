@@ -19,7 +19,7 @@ var TZ = 'Asia/Bangkok';
 var SHEETS = {
   Master:       ['Type', 'Model', 'Station', 'Step', 'Item', 'Criteria', 'InputType', 'Min', 'Max', 'Unit', 'Note', 'Active'],
   DocIndex:     ['Model', 'Station', 'Lang', 'DocType', 'DocNo', 'Rev', 'Url', 'UpdatedAt', 'Active'],
-  Users:        ['EmpID', 'Name', 'Role', 'Active'],
+  Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate'],
   DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
   FirstPiece:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'Station', 'Serial', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Min', 'Max', 'Unit', 'Result', 'Remark', 'Overall', 'ClientId'],
   Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId'],
@@ -45,6 +45,7 @@ function doGet(e) {
       case 'report':    return json_(status_(p.model, p.date, true));
       case 'export':    return json_(exportRows_(p.date || now_().date, p.model));
       case 'trace':     return json_(trace_(p.serial));
+      case 'users':     return json_(users_());
       default:          return json_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {
@@ -66,6 +67,7 @@ function doPost(e) {
     if (!target) throw new Error('Unknown kind');
     if (kind !== 'andon_close' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_ };
+    checkPermission_(kind, body.data || {});
     var res = SAVE[kind](body);
     return json_(res);
   } catch (err) {
@@ -347,16 +349,60 @@ function checkToken_(tok) {
   if (!want) throw new Error('ยังไม่ได้ตั้ง API_TOKEN (รัน initToken ใน Apps Script)');
   if (String(tok || '') !== want) throw new Error('Token ไม่ถูกต้อง');
 }
+// ---------- roles + skill matrix ----------
+// Role (Users.Role): OP = operator, LEADER = line leader, QC = quality, ADMIN = all. Blank = OP.
+// Stations (Users.Stations): stations an OP is trained for, e.g. "ST.01, ST.03" or "ALL". Blank = all stations.
+var ROLES = ['OP', 'LEADER', 'QC', 'ADMIN'];
+var PERM = {
+  trace: ['OP', 'LEADER', 'QC', 'ADMIN'], daily: ['OP', 'LEADER', 'QC', 'ADMIN'],
+  andon_open: ['OP', 'LEADER', 'QC', 'ADMIN'], andon_close: ['OP', 'LEADER', 'QC', 'ADMIN'],
+  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN']
+};
+var ROLE_TH = { OP: 'พนักงาน', LEADER: 'หัวหน้าไลน์', QC: 'QC', ADMIN: 'ผู้ดูแลระบบ' };
+function normRole_(v) {
+  var s = String(v || '').toUpperCase();
+  if (/ADMIN|ผู้ดูแล/.test(s)) return 'ADMIN';
+  if (/QC|QA|QUALITY/.test(s)) return 'QC';
+  if (/LEAD|SUP|หัวหน้า/.test(s)) return 'LEADER';
+  return 'OP';
+}
+function normStations_(v) {
+  var s = String(v || '').trim();
+  if (!s || /^(ALL|\*|ทั้งหมด)$/i.test(s)) return ['ALL'];
+  return s.split(/[,;\s\/]+/).filter(String).map(function (x) {
+    var m = x.toUpperCase().match(/^(?:ST\.?)?0*(\d{1,2})$/);
+    return m ? 'ST.' + ('0' + m[1]).slice(-2) : x.toUpperCase();
+  });
+}
+function userObj_(r) {
+  return { empId: str_(r.EmpID), name: str_(r.Name), role: normRole_(r.Role), stations: normStations_(r.Stations),
+           trainedDate: fmtDate_(r.TrainedDate), active: String(r.Active || 'Y').toUpperCase() !== 'N' };
+}
 function findUser_(empId) {
   empId = String(empId || '').trim();
   if (!empId) return null;
   var r = rows_('Users').filter(function (u) { return str_(u.EmpID) === empId && String(u.Active || 'Y').toUpperCase() !== 'N'; })[0];
-  return r ? { empId: str_(r.EmpID), name: str_(r.Name), role: str_(r.Role) } : null;
+  return r ? userObj_(r) : null;
 }
 function requireUser_(empId) {
   var u = findUser_(empId);
   if (!u) throw new Error('ผู้ใช้ ' + empId + ' ไม่มีสิทธิ์บันทึก');
   return u;
+}
+function canStation_(u, station) {
+  return u.role !== 'OP' || u.stations.indexOf('ALL') >= 0 || u.stations.indexOf(station) >= 0;
+}
+function checkPermission_(kind, data) {
+  var u = requireUser_(data && data.empId);
+  var allowed = PERM[kind] || ['ADMIN'];
+  if (allowed.indexOf(u.role) < 0)
+    throw new Error(u.name + ' (' + ROLE_TH[u.role] + ') ไม่มีสิทธิ์ทำรายการนี้ ต้องเป็น ' + allowed.map(function (r) { return ROLE_TH[r]; }).join(' / '));
+  if (kind === 'trace' && !canStation_(u, String(data.station || '')))
+    throw new Error(u.name + ' ยังไม่ผ่านการอบรมสถานี ' + data.station + ' (ดูคอลัมน์ Stations ในชีต Users)');
+  return u;
+}
+function users_() {
+  return { ok: true, users: rows_('Users').filter(function (r) { return str_(r.EmpID); }).map(userObj_) };
 }
 function checkModel_(model) {
   var models = rows_('Master').filter(function (r) { return String(r.Type).toUpperCase() === 'MODEL'; }).map(function (r) { return str_(r.Model); });
@@ -420,6 +466,12 @@ function setupSheets() {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
     var h = SHEETS[name];
     if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, h.length).setValues([h]);
+    else { // add columns introduced by newer versions (e.g. Users.Stations) without touching data
+      var have = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(String);
+      while (have.length && !have[have.length - 1]) have.pop();
+      h.forEach(function (col) { if (have.indexOf(col) < 0) { have.push(col); sh.getRange(1, have.length, 1, 1).setValues([[col]]); } });
+      h = have;
+    }
     sh.getRange(1, 1, 1, h.length).setFontWeight('bold').setBackground('#0b1426').setFontColor('#e8eefb');
     sh.setFrozenRows(1);
     // keep dates/times/codes as plain text so Sheets does not convert them

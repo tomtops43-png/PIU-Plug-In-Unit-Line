@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=5">
+  <link rel="stylesheet" href="assets/css/app.css?v=6">
 </head>
 <body>
   <div class="bg-grid" aria-hidden="true"></div>
@@ -30,7 +30,7 @@
       <span id="demoBadge" class="pill pill-warn" hidden>DEMO</span>
       <button class="pill" id="netPill" title="สถานะเครือข่าย"><span class="dot"></span><span id="netText">ออนไลน์</span></button>
       <button class="pill" id="queuePill" title="รายการรอส่ง"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg><span id="queueCount">0</span></button>
-      <button class="pill user-pill" id="userPill"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span id="userText">เข้าสู่ระบบ</span></button>
+      <button class="pill user-pill" id="userPill"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span id="userText">เข้าสู่ระบบ</span><b class="role-tag" id="userRole" hidden></b></button>
       <button class="icon-btn" id="settingsBtn" title="ตั้งค่า"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     </div>
   </header>
@@ -43,6 +43,7 @@
     <button data-view="andon"><svg viewBox="0 0 24 24" class="ico"><path d="M6 18V11a6 6 0 1 1 12 0v7"/><path d="M4 18h16M12 2v2M3.5 6.5l1.5 1M20.5 6.5L19 7.5"/></svg><span>Andon / หยุดไลน์</span><b class="nav-badge alarm" id="navAndon" hidden>0</b></button>
     <button data-view="report"><svg viewBox="0 0 24 24" class="ico"><path d="M6 3h9l4 4v14H6z"/><path d="M9 17v-3M12 17v-6M15 17v-4"/></svg><span>รายงาน</span></button>
     <button data-view="docs"><svg viewBox="0 0 24 24" class="ico"><path d="M3 6h7l2 2h9v11H3z"/></svg><span>เอกสาร</span></button>
+    <button data-view="team"><svg viewBox="0 0 24 24" class="ico"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .8 3.2 2.6 3.7 5.2"/></svg><span>พนักงาน</span></button>
   </nav>
 
   <main>
@@ -191,6 +192,7 @@
         <div class="grid-2">
           <div class="card scan-card">
             <div class="card-head"><h3>สแกนงานผ่านสถานี <span class="en">Station pass</span></h3></div>
+            <div class="banner ng" id="skillWarn" hidden></div>
             <form id="scanForm">
               <div class="scan-box">
                 <svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
@@ -281,6 +283,13 @@
       <div class="chips-pick" id="docTypes"></div>
       <div id="docGrid" class="doc-sections"></div>
     </section>
+    <!-- ============ TEAM / SKILL MATRIX ============ -->
+    <section id="view-team" class="view">
+      <div class="line-head"><div><h1>พนักงานและสิทธิ์ <span class="en">Skill matrix</span></h1><p class="muted">จากชีต Users: Role กำหนดสิทธิ์ใช้งาน, Stations คือสถานีที่ผ่านการอบรม (พนักงานสแกนได้เฉพาะสถานีที่ผ่าน)</p></div>
+        <button class="btn btn-ghost" id="teamReload">โหลดใหม่</button></div>
+      <div class="role-legend" id="roleLegend"></div>
+      <div class="card"><div class="table-wrap"><table class="tbl skill-tbl" id="teamTable"></table></div></div>
+    </section>
   </main>
 
   <!-- ============ LOGIN ============ -->
@@ -302,10 +311,14 @@
   <dialog id="setDlg" class="dlg">
     <div class="dlg-body">
       <h2>ตั้งค่า <span class="en">Settings</span></h2>
-      <label class="lbl">Apps Script Web App URL</label>
-      <input id="setUrl" class="input mono" placeholder="https://script.google.com/macros/s/.../exec">
-      <label class="lbl">Token</label>
-      <input id="setToken" class="input mono" type="password" placeholder="รหัสลับเดียวกับใน Script Properties">
+      <div id="setWho" class="muted"></div>
+      <div id="apiBox" class="grid-gap">
+        <label class="lbl">Apps Script Web App URL</label>
+        <input id="setUrl" class="input mono" placeholder="https://script.google.com/macros/s/.../exec">
+        <label class="lbl">Token</label>
+        <input id="setToken" class="input mono" type="password" placeholder="รหัสลับเดียวกับใน Script Properties">
+      </div>
+      <div id="apiLocked" class="banner warn" hidden>แก้ URL / Token ได้เฉพาะผู้ดูแลระบบ (ADMIN) <button class="btn btn-ghost" id="adminLogin" type="button">เข้าสู่ระบบ ADMIN</button></div>
       <label class="lbl">ธีม</label>
       <div class="seg" id="themeSeg"><button data-theme="dark">มืด</button><button data-theme="light">สว่าง</button></div>
       <div class="queue-box">
@@ -369,8 +382,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=5"></script>
-  <script src="assets/js/api.js?v=5"></script>
-  <script src="assets/js/app.js?v=5"></script>
+  <script src="assets/js/config.js?v=6"></script>
+  <script src="assets/js/api.js?v=6"></script>
+  <script src="assets/js/app.js?v=6"></script>
 </body>
 </html>
