@@ -62,11 +62,11 @@ function doPost(e) {
     if (!body.clientId) throw new Error('Missing clientId');
     lock.waitLock(20000);
     var kind = body.kind;
-    var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime' };
+    var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
-    if (kind !== 'andon_close' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
-    var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_ };
+    if (kind !== 'andon_close' && kind !== 'user' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
+    var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_ };
     checkPermission_(kind, body.data || {});
     var res = SAVE[kind](body);
     return json_(res);
@@ -356,7 +356,7 @@ var ROLES = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var PERM = {
   trace: ['OP', 'LEADER', 'QC', 'ADMIN'], daily: ['OP', 'LEADER', 'QC', 'ADMIN'],
   andon_open: ['OP', 'LEADER', 'QC', 'ADMIN'], andon_close: ['OP', 'LEADER', 'QC', 'ADMIN'],
-  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN']
+  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], user: ['ADMIN']
 };
 var ROLE_TH = { OP: 'พนักงาน', LEADER: 'หัวหน้าไลน์', QC: 'QC', ADMIN: 'ผู้ดูแลระบบ' };
 function normRole_(v) {
@@ -386,13 +386,18 @@ function findUser_(empId) {
 }
 function requireUser_(empId) {
   var u = findUser_(empId);
-  if (!u) throw new Error('ผู้ใช้ ' + empId + ' ไม่มีสิทธิ์บันทึก');
+  if (!u) throw new Error(empId ? 'ผู้ใช้ ' + empId + ' ไม่มีสิทธิ์บันทึก (ไม่พบในชีต Users หรือ Active = N)' : 'ต้องเข้าสู่ระบบก่อน');
   return u;
 }
 function canStation_(u, station) {
   return u.role !== 'OP' || u.stations.indexOf('ALL') >= 0 || u.stations.indexOf(station) >= 0;
 }
 function checkPermission_(kind, data) {
+  // first run: while the Users sheet is empty, anyone with the token may create the first ADMIN
+  if (kind === 'user' && !rows_('Users').filter(function (r) { return str_(r.EmpID); }).length) {
+    if (normRole_(data.user && data.user.role) !== 'ADMIN') throw new Error('ผู้ใช้คนแรกต้องเป็น ADMIN');
+    return null;
+  }
   var u = requireUser_(data && data.empId);
   var allowed = PERM[kind] || ['ADMIN'];
   if (allowed.indexOf(u.role) < 0)
@@ -400,6 +405,29 @@ function checkPermission_(kind, data) {
   if (kind === 'trace' && !canStation_(u, String(data.station || '')))
     throw new Error(u.name + ' ยังไม่ผ่านการอบรมสถานี ' + data.station + ' (ดูคอลัมน์ Stations ในชีต Users)');
   return u;
+}
+/** Adds or updates one row of the Users sheet (ADMIN only, checked in doPost). */
+function saveUser_(body) {
+  var d = body.data || {}, x = d.user || {};
+  var id = String(x.empId || '').trim();
+  if (!/^[\w.-]{1,30}$/.test(id)) throw new Error('รหัสพนักงานไม่ถูกต้อง');
+  var name = String(x.name || '').trim();
+  if (!name) throw new Error('ต้องใส่ชื่อ');
+  var role = normRole_(x.role);
+  var stations = normStations_(x.stations);
+  var sh = sheet_('Users');
+  var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  ['Stations', 'TrainedDate'].forEach(function (c) { if (h.indexOf(c) < 0) throw new Error('ชีต Users ยังไม่มีคอลัมน์ ' + c + ' (รัน setupSheets ก่อน)'); });
+  var rec = { EmpID: id, Name: name, Role: role, Active: x.active === false || String(x.active).toUpperCase() === 'N' ? 'N' : 'Y',
+              Stations: stations.indexOf('ALL') >= 0 ? 'ALL' : stations.join(', '), TrainedDate: String(x.trainedDate || '').slice(0, 10) };
+  var data = sh.getDataRange().getValues();
+  var col = h.indexOf('EmpID'), at = -1;
+  for (var i = 1; i < data.length; i++) if (String(data[i][col]).trim() === id) { at = i + 1; break; }
+  var row = at > 0 ? data[at - 1].slice() : h.map(function () { return ''; });
+  Object.keys(rec).forEach(function (k) { var j = h.indexOf(k); if (j >= 0) row[j] = rec[k]; });
+  if (at < 0) at = sh.getLastRow() + 1;
+  sh.getRange(at, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+  return { ok: true, warnings: [], user: userObj_(rec) };
 }
 function users_() {
   return { ok: true, users: rows_('Users').filter(function (r) { return str_(r.EmpID); }).map(userObj_) };

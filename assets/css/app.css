@@ -523,3 +523,6 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
 .skill-tbl .no { color: var(--idle); }
 .skill-tbl tr.off td { opacity: .45; }
 .mainnav button.locked { opacity: .55; }
+#uStations button.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; color: #fff; }
+.skill-tbl tbody tr.editable { cursor: pointer; }
+.skill-tbl tbody tr.editable:hover td { background: var(--panel-2); }
