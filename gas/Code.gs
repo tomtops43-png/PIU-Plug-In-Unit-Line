@@ -455,18 +455,24 @@ function syncDocIndex() {
   var index = {};
   for (var i = 1; i < data.length; i++) index[key(data[i][0], data[i][1], data[i][2], data[i][5])] = i + 1;
   var files = DriveApp.getFolderById(folderId).getFiles();
-  var added = 0, updated = 0;
+  var added = 0, updated = 0, skipped = [];
   while (files.hasNext()) {
     var f = files.next();
-    var m = f.getName().match(/^OWS_(.+)_(ST\.\d{2})_(TH|EN)_(Rev[\w.]+)\.pdf$/i);
-    if (!m) continue;
+    // tolerant: spaces or "-" as separators, ST1 / ST.1 / ST.01, a " (1)" copy suffix, .pdf optional
+    var name = f.getName().trim().replace(/\.pdf$/i, '').replace(/\s*\(\d+\)$/, '');
+    var m = name.match(/^OWS[_\s-]+(.+?)[_\s-]+ST\.?\s*0*(\d{1,2})[_\s-]+(TH|EN)[_\s-]+(Rev[\w.]*)$/i);
+    if (!m) { skipped.push(f.getName()); continue; }
+    var model = m[1].trim(), station = 'ST.' + ('0' + m[2]).slice(-2), rev = 'Rev' + m[4].slice(3);
     if (SHARE_LINK) { try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {} }
-    var row = [m[1], m[2], m[3].toUpperCase(), 'OWS', docNo[m[1]] || '', m[4], f.getUrl(), Utilities.formatDate(f.getLastUpdated(), TZ, 'yyyy-MM-dd HH:mm'), 'Y'];
+    var row = [model, station, m[3].toUpperCase(), 'OWS', docNo[model] || '', rev, f.getUrl(), Utilities.formatDate(f.getLastUpdated(), TZ, 'yyyy-MM-dd HH:mm'), 'Y'];
     var k = key(row[0], row[1], row[2], row[5]);
     if (index[k]) { sh.getRange(index[k], 1, 1, row.length).setValues([row]); updated++; }
     else { sh.appendRow(row); index[k] = sh.getLastRow(); added++; }
   }
-  Logger.log('DocIndex: added ' + added + ', updated ' + updated);
+  Logger.log('DocIndex: added ' + added + ', updated ' + updated + ', skipped ' + skipped.length);
+  if (skipped.length) Logger.log('ชื่อไฟล์ไม่ตรงรูปแบบ OWS_<รุ่น>_<ST.0x>_<TH|EN>_<Rev>.pdf:\n' + skipped.join('\n'));
+  var models = Object.keys(docNo);
+  if (models.length) Logger.log('รหัสรุ่นในชีต Master (ต้องตรงกับชื่อไฟล์): ' + models.join(', '));
 }
 
 /** Creates a random API_TOKEN (once) and prints it to the log. */

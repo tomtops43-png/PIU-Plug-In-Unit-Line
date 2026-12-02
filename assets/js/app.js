@@ -234,10 +234,34 @@
     return url;
   }
   function revNum(r) { const m = String(r || "").match(/(\d+)/); return m ? Number(m[1]) : -1; }
+  // tolerant keys: "ksb100... " = "KSB100...", "ST1" / "ST.1" / "st 01" = "ST.01", "THA"/"ไทย" = "TH"
+  const nModel = (v) => String(v == null ? "" : v).toUpperCase().replace(/\s+/g, "");
+  const nStation = (v) => { const s = String(v == null ? "" : v).toUpperCase().replace(/\s+/g, ""); const m = s.match(/^ST\.?0*(\d+)$/) || s.match(/^0*(\d+)$/); return m ? "ST." + m[1].padStart(2, "0") : s; };
+  const nLang = (v) => { const s = String(v == null ? "" : v).toUpperCase().trim(); return /^(TH|THA|THAI|ไทย)$/.test(s) ? "TH" : /^(EN|ENG|ENGLISH)$/.test(s) ? "EN" : s; };
+  const anyOr = (v, n, want) => !String(v == null ? "" : v).trim() || String(v).trim() === "*" || n(v) === n(want);
+  const isOws = (d) => (String(d.docType || "OWS").toUpperCase().trim() || "OWS") === "OWS";
+  const isActive = (d) => String(d.active || "").toUpperCase().trim() !== "N";
   function findDoc(lang) {
-    const list = S.docs.filter((d) => (d.docType || "OWS").toUpperCase() === "OWS" && match(d.model, S.model) && match(d.station, S.station) && String(d.lang).toUpperCase() === lang && d.url && String(d.active).toUpperCase() !== "N");
-    list.sort((a, b) => (revNum(b.rev) - revNum(a.rev)) || String(b.updatedAt).localeCompare(String(a.updatedAt)) || ((b.station === S.station) - (a.station === S.station)));
+    const list = S.docs.filter((d) => isOws(d) && anyOr(d.model, nModel, S.model) && anyOr(d.station, nStation, S.station) && nLang(d.lang) === lang && d.url && isActive(d));
+    list.sort((a, b) => (revNum(b.rev) - revNum(a.rev)) || String(b.updatedAt).localeCompare(String(a.updatedAt)) || ((nStation(b.station) === S.station) - (nStation(a.station) === S.station)));
     return list[0] || null;
+  }
+  // explains why no OWS was found, so the sheet can be fixed without guessing
+  function owsWhy(lang) {
+    if (API.isDemo()) return "โหมด DEMO: ยังไม่ได้ใส่ Web app URL ที่หน้าตั้งค่า (รูปเฟือง)";
+    if (!S.docs.length) return "ชีต DocIndex ที่เว็บได้รับมี 0 แถว: รัน syncDocIndex ใน Apps Script แล้วกด \"โหลดข้อมูลใหม่\"";
+    const ows = S.docs.filter(isOws);
+    const byModel = ows.filter((d) => anyOr(d.model, nModel, S.model));
+    if (!byModel.length) {
+      const models = [...new Set(ows.map((d) => d.model))].slice(0, 6).join(", ");
+      return `DocIndex มี ${S.docs.length} แถว แต่ไม่มีรุ่น ${S.model} (รุ่นที่พบ: ${models || "-"}) ตรวจว่าชื่อรุ่นในชื่อไฟล์ตรงกับรหัสรุ่นในเว็บ`;
+    }
+    const bySt = byModel.filter((d) => anyOr(d.station, nStation, S.station));
+    if (!bySt.length) return `รุ่นนี้มี ${byModel.length} แถว แต่ไม่มีสถานี ${S.station} (พบ: ${[...new Set(byModel.map((d) => d.station))].join(", ")})`;
+    const byLang = bySt.filter((d) => nLang(d.lang) === lang);
+    if (!byLang.length) return `สถานีนี้ไม่มีภาษา ${lang} (พบ: ${[...new Set(bySt.map((d) => d.lang))].join(", ")})`;
+    if (!byLang.some((d) => d.url)) return "แถวที่ตรงกันไม่มี Url";
+    return "แถวที่ตรงกันถูกตั้ง Active = N ทั้งหมด";
   }
   function renderOws() {
     $$("#langSeg button").forEach((b) => b.classList.toggle("active", b.dataset.lang === S.lang));
@@ -253,6 +277,7 @@
       f.removeAttribute("src"); f.dataset.src = ""; f.hidden = true; $("#owsEmpty").hidden = false;
       $("#owsMeta").textContent = S.lang === "TH" ? "OWS ภาษาไทย" : "OWS English";
       $("#owsOpen").hidden = true;
+      $("#owsWhy").textContent = owsWhy(S.lang);
     }
   }
 
@@ -718,6 +743,7 @@
     $("#nextSt").onclick = () => stepStation(1);
     $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); });
     $("#langSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-lang]"); if (!b) return; S.lang = b.dataset.lang; LS.set("piu.lang", S.lang); renderOws(); });
+    $("#owsReload").addEventListener("click", async () => { await loadBootstrap(); renderOws(); toast(`DocIndex ${S.docs.length} แถว`, S.docs.length ? "ok" : "warn"); });
     $("#shiftSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-shift]"); if (!b) return; S.shift = b.dataset.shift; renderDaily(); renderStationDots(); });
     bindList("daily"); bindList("fp");
     $("#dailySubmit").onclick = () => submitList("daily");
