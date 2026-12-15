@@ -288,10 +288,16 @@ function saveTrace_(body) {
   if (prev.length && str_(prev[0].Model) && str_(prev[0].Model) !== d.model) warnings.push('รุ่นไม่ตรงกับที่เคยบันทึก (' + str_(prev[0].Model) + ')');
 
   var t = when_(body.createdAt);
-  append_('Traceability', [[t.iso, t.date, t.time, str_(d.shift), serial, d.model, d.station, d.result, user.empId, user.name, str_(d.remark), warnings.join(' | '), body.clientId, qtyOf_(d.qty)]]);
+  append_('Traceability', [[t.iso, t.date, t.time, str_(d.shift), serial, d.model, d.station, d.result, user.empId, user.name, str_(d.remark), warnings.join(' | '), body.clientId, d.mode === 'PACK' ? (modelPackQty_(d.model) || qtyOf_(d.qty)) : qtyOf_(d.qty)]]);
   return { ok: true, warnings: warnings };
 }
 
+// pieces per pack scan set in Master (Type MODEL, column PackQty); wins over what the tablet sent
+function modelPackQty_(model) {
+  var r = rows_('Master').filter(function (x) { return String(x.Type).toUpperCase() === 'MODEL' && str_(x.Model) === model; })[0];
+  var n = r ? Math.floor(Number(r.PackQty)) : 0;
+  return n >= 1 && n <= 999 ? n : 0;
+}
 function qtyOf_(v) { var n = Math.floor(Number(v)); return n >= 1 && n <= 999 ? n : 1; }
 
 function saveDaily_(body) {
