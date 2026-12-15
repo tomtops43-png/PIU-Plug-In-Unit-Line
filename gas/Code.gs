@@ -236,7 +236,7 @@ function status_(model, date, full) {
   var res = {
     ok: true, date: today, stations: stations, daily: daily, feed: feed, andon: andon, hourly: hourly, plan: plan,
     ngList: ngList.reverse(), defects: defects, downtime: { minutes: downtimeMin, list: downtimeList },
-    kpi: { input: Object.keys(input).length, output: outKeys.length, ng: ngCount, fpy: outKeys.length ? Math.round(100 * good / outKeys.length) : null }
+    kpi: { input: Object.keys(input).length, output: outKeys.length, good: good, ng: ngCount, fpy: outKeys.length ? Math.round(100 * good / outKeys.length) : null }
   };
   if (full) res.fpNg = fpRows;
   return res;
@@ -274,7 +274,10 @@ function saveTrace_(body) {
 
   var prev = rows_('Traceability').filter(function (r) { return str_(r.Serial).toUpperCase() === serial; });
   var warnings = [];
-  if (prev.some(function (r) { return str_(r.Station) === d.station && str_(r.Result) === 'OK'; })) warnings.push('Serial นี้เคยผ่าน ' + d.station + ' แล้ว');
+  var passed = prev.filter(function (r) { return str_(r.Station) === d.station && str_(r.Result) === 'OK'; })[0];
+  // the same serial is never counted twice at one station (re-test after an NG is still allowed)
+  if (passed && d.result === 'OK') return { ok: true, duplicate: true, warnings: ['Serial นี้ผ่าน ' + d.station + ' แล้วเมื่อ ' + fmtDate_(passed.Date) + ' ' + fmtTime_(passed.Time) + ' ไม่นับซ้ำ'] };
+  if (passed) warnings.push('Serial นี้เคยผ่าน ' + d.station + ' แล้ว');
   var idx = STATIONS.indexOf(d.station);
   if (idx > 0) {
     var need = STATIONS[idx - 1];

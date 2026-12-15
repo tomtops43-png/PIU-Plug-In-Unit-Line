@@ -1,8 +1,10 @@
 /*
  * PIU Line Web — data layer
  *  - Talks to the Google Apps Script Web App (GET = read, POST = write)
- *  - Offline queue: every write goes to localStorage first, then is sent;
- *    anything that fails stays queued and is resent when the tablet is online.
+ *  - Offline queue: every write is saved on the tablet first (IndexedDB, with a
+ *    localStorage copy), then sent; anything that fails stays queued and is
+ *    resent when the tablet is online. Each record has its own clientId, so the
+ *    server never saves the same record twice, however often it is resent.
  *  - DEMO mode (no API URL): a small local backend with the same API, so the
  *    line can be tried out before the Apps Script is deployed.
  */
@@ -155,7 +157,11 @@
       const res = { ok: true, warnings: [] };
       if (job.kind === "trace") {
         const serial = String(d.serial).trim().toUpperCase();
-        res.warnings = sequenceWarnings(db.trace.filter((r) => r.serial === serial), d.station, d.model);
+        const prev = db.trace.filter((r) => r.serial === serial);
+        const blockRepeat = !CFG.SCAN || CFG.SCAN.BLOCK_REPEAT !== false;
+        const passed = prev.find((r) => r.station === d.station && r.result === "OK");
+        if (blockRepeat && d.result === "OK" && passed) return { ok: true, duplicate: true, warnings: ["Serial นี้ผ่าน " + d.station + " แล้วเมื่อ " + passed.date + " " + passed.time + " ไม่นับซ้ำ"] };
+        res.warnings = sequenceWarnings(prev, d.station, d.model);
         db.trace.push(Object.assign({}, base, d, { serial }));
       } else if (job.kind === "daily") {
         db.daily.push(Object.assign({}, base, d));
@@ -237,17 +243,69 @@
     const feed = tr.slice(-40).reverse().map((r) => ({ time: r.time, serial: r.serial, station: r.station, result: r.result, name: r.name, remark: r.remark }));
     const res = {
       date, stations, daily, feed, andon, hourly, plan, ngList: ngList.reverse(), defects, downtime: { minutes: dmin, list: dlist },
-      kpi: { input: input.size, output: out.size, ng: ngList.length, fpy: out.size ? Math.round(100 * [...out].filter((s) => !ngSerials.has(s)).length / out.size) : null }
+      kpi: { input: input.size, output: out.size, good: [...out].filter((s) => !ngSerials.has(s)).length, ng: ngList.length, fpy: out.size ? Math.round(100 * [...out].filter((s) => !ngSerials.has(s)).length / out.size) : null }
     };
     if (full) res.fpNg = fpNg;
     return res;
   }
 
-  // ---------------- queue ----------------
+  // ---------------- queue (IndexedDB + localStorage copy) ----------------
+  // queue() stays synchronous: it reads an in-memory copy that is written
+  // through to both stores on every change. On start, both stores are merged
+  // by clientId, so a record survives even if one store was cleared.
   let flushing = false;
   const listeners = new Set();
-  const queue = () => LS.get(K.queue, []);
-  function setQueue(q) { LS.set(K.queue, q); listeners.forEach((fn) => fn(q.length)); }
+  let MEM = LS.get(K.queue, []);
+  const IDB = {
+    db: null,
+    open() {
+      if (this.p) return this.p;
+      this.p = new Promise((resolve) => {
+        if (!window.indexedDB) return resolve(null);
+        try {
+          const rq = indexedDB.open("piu-line", 1);
+          rq.onupgradeneeded = () => rq.result.createObjectStore("kv");
+          rq.onsuccess = () => { this.db = rq.result; resolve(this.db); };
+          rq.onerror = () => resolve(null);
+          rq.onblocked = () => resolve(null);
+        } catch (e) { resolve(null); }
+      });
+      return this.p;
+    },
+    async get(key) {
+      const db = await this.open(); if (!db) return undefined;
+      return new Promise((resolve) => {
+        try { const rq = db.transaction("kv").objectStore("kv").get(key); rq.onsuccess = () => resolve(rq.result); rq.onerror = () => resolve(undefined); }
+        catch (e) { resolve(undefined); }
+      });
+    },
+    async set(key, val) {
+      const db = await this.open(); if (!db) return false;
+      return new Promise((resolve) => {
+        try { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(val, key); tx.oncomplete = () => resolve(true); tx.onerror = () => resolve(false); }
+        catch (e) { resolve(false); }
+      });
+    }
+  };
+  let idbWrite = Promise.resolve();
+  const queue = () => MEM.slice();
+  function setQueue(q) {
+    MEM = q.slice();
+    LS.set(K.queue, MEM);
+    const snap = MEM.slice();
+    idbWrite = idbWrite.then(() => IDB.set("queue", snap));
+    listeners.forEach((fn) => fn(MEM.length));
+  }
+  const ready = (async () => {
+    try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* not supported */ }
+    const saved = await IDB.get("queue");
+    if (Array.isArray(saved) && saved.length) {
+      const have = new Set(MEM.map((j) => j.clientId));
+      const extra = saved.filter((j) => j && j.clientId && !have.has(j.clientId));
+      if (extra.length) MEM = MEM.concat(extra).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    }
+    setQueue(MEM);
+  })();
 
   async function sendJob(job) {
     if (isDemo()) { const r = Demo.submit(job); if (!r.ok) throw Object.assign(new Error(r.error), { server: true }); return r; }
@@ -259,6 +317,7 @@
     if (!isDemo() && !navigator.onLine) return { sent: 0 };
     flushing = true; let sent = 0, lastError = null;
     try {
+      await ready;
       let q = queue();
       for (const job of q.slice()) {
         try {
@@ -341,7 +400,7 @@
     report: (model, date) => read("report", { model, date }, "report." + model + "." + date),
     exportRows: (model, date) => read("export", { model, date }, false),
     ping: () => isDemo() ? Promise.resolve({ ok: true, demo: true }) : httpGet({ action: "ping" }),
-    submit, flush, queue,
+    submit, flush, queue, ready,
     onQueue(fn) { listeners.add(fn); fn(queue().length); }
   };
 })();
