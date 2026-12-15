@@ -140,6 +140,10 @@
     $("#kpiFpy").textContent = k.fpy == null ? "–" : k.fpy + "%";
     $("#kpiFpyBar").style.width = (k.fpy || 0) + "%";
     $("#kpiReady").textContent = ready + "/" + S.stations.length;
+    const o = oeeCalc(S.status, S.model, API.ymd());
+    $("#kpiOee").textContent = o && o.oee != null ? pctTxt(o.oee) + "%" : "–";
+    $("#kpiOee").className = "kpi-val " + (o ? oeeCls(o.oee) : "");
+    $("#kpiOeeFoot").textContent = o && o.planned ? `A ${pctTxt(o.A)} · P ${pctTxt(o.P)} · Q ${pctTxt(o.Q)}` : "เริ่มคำนวณเมื่อเริ่มกะ";
     const andon = (S.status && S.status.andon) || [];
     $("#andonStrip").hidden = !andon.length;
     $("#andonStrip").innerHTML = andon.map((a) => `<button class="andon-pill" data-andon-st="${esc(a.station)}">🚨 <span class="mono">${esc(a.station)}</span> ${esc(a.category)} · ${fmtMin(minutesSince(a.date, a.start))}</button>`).join("");
@@ -161,13 +165,33 @@
       : `<li class="empty">วันนี้ยังไม่มีงานผ่านไลน์</li>`;
   }
 
+  // scans waiting in the offline queue are not on the server yet: add them so counts keep moving
+  function withQueued(st) {
+    if (!st) return st;
+    const today = API.ymd(), last = S.stations[S.stations.length - 1].code;
+    const jobs = API.queue().filter((j) => j.kind === "trace" && j.data.model === S.model && API.ymd(new Date(j.createdAt)) === today);
+    if (!jobs.length) return st;
+    const x = JSON.parse(JSON.stringify(st)); x.kpi = x.kpi || {}; x.hourly = x.hourly || {}; x.stations = x.stations || {};
+    jobs.forEach((j) => {
+      const s2 = x.stations[j.data.station]; if (s2) { if (j.data.result === "NG") s2.ng = (s2.ng || 0) + 1; else s2.ok = (s2.ok || 0) + 1; }
+      if (j.data.station === S.stations[0].code) x.kpi.input = (x.kpi.input || 0) + 1;
+      if (j.data.result === "NG") x.kpi.ng = (x.kpi.ng || 0) + 1;
+      if (j.data.station === last && j.data.result === "OK") {
+        x.kpi.output = (x.kpi.output || 0) + 1; if (x.kpi.good != null) x.kpi.good++;
+        const h = API.hm(new Date(j.createdAt)).slice(0, 2); x.hourly[h] = (x.hourly[h] || 0) + 1;
+      }
+    });
+    x.queuedCount = jobs.length;
+    return x;
+  }
   async function refreshStatus() {
     try {
-      S.status = await API.status(S.model);
+      S.status = withQueued(await API.status(S.model));
       if (S.status.fromCache) $("#feed").dataset.cache = "1";
     } catch (e) { /* keep last */ }
     renderLine();
     if (S.station) renderStationDots();
+    if (S.view === "plan") renderPlan();
   }
 
   async function doTrace(serial) {
@@ -201,7 +225,7 @@
     $("#stName").textContent = info.name;
     $("#stModel").textContent = S.model + (info.desc ? " · " + info.desc : "");
     S.daily = {}; S.fp = {};
-    renderSkillWarn(); renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderScanFeed(); renderStationDots();
+    renderSkillWarn(); renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderScanFeed(); renderScanHero(); renderGap(); renderStationDots();
     setTab(S.tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
     history.replaceState(null, "", "#" + encodeURIComponent(S.model) + "/" + code);
@@ -407,30 +431,80 @@
        <span class="badge ${r.queued ? "q" : r.result === "NG" ? "ng" : "ok"}">${r.queued ? "รอส่ง" : esc(r.result)}</span></li>`).join("")
       : `<li class="empty">ยังไม่มีการสแกนที่สถานีนี้วันนี้</li>`;
   }
-  function flash(kind, title, sub) {
-    const f = $("#scanFlash"); f.className = "scan-flash " + kind; f.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : "");
-    f.hidden = false; clearTimeout(flash._t); flash._t = setTimeout(() => (f.hidden = true), 1300);
+  // full-screen result splash: big icon, serial, station count; never blocks the next scan
+  function flash(kind, title, sub, extra) {
+    const f = $("#scanOverlay");
+    const icon = { ok: "✓", ng: "✕", warn: "!", wait: "⏳", dup: "⟲" }[kind] || "✓";
+    f.className = "scan-overlay show " + kind;
+    f.innerHTML = `<div class="so-card"><div class="so-ring"><span>${icon}</span></div><div class="so-title mono">${esc(title)}</div>${sub ? `<div class="so-sub">${esc(sub)}</div>` : ""}${extra ? `<div class="so-extra">${esc(extra)}</div>` : ""}</div>`;
+    clearTimeout(flash._t); flash._t = setTimeout(() => (f.className = "scan-overlay " + kind), kind === "ok" ? 1100 : 2000);
   }
-  async function doScan(serial) {
-    serial = String(serial || "").trim().toUpperCase();
+  const SC = Object.assign({ GAP_SEC: 10, MIN_LEN: 6, BLOCK_REPEAT: true }, CFG.SCAN || {});
+  const lastKey = () => "piu.scanLast." + S.station;
+  const passedKey = () => "piu.passed." + S.model + "." + S.station;
+  function gapLeft() { return Math.max(0, SC.GAP_SEC * 1000 - (Date.now() - Number(LS.get(lastKey(), 0)))); }
+  function markPassed(serial, when) {
+    const m = LS.get(passedKey(), {}); m[serial] = when;
+    const keys = Object.keys(m); if (keys.length > 3000) keys.slice(0, keys.length - 3000).forEach((k) => delete m[k]);
+    LS.set(passedKey(), m);
+  }
+  // 10-second lock bar under the scan box
+  function renderGap() {
+    const el = $("#scanGap"); if (!el || !S.station) return;
+    const left = gapLeft();
+    el.classList.toggle("busy", left > 0);
+    $("#scanGapFill").style.transform = `scaleX(${(left / (SC.GAP_SEC * 1000)).toFixed(3)})`;
+    $("#scanGapText").textContent = left > 0 ? `กันเบิ้ล · สแกนชิ้นถัดไปได้ใน ${Math.ceil(left / 1000)} วินาที` : "พร้อมสแกน · Ready";
+    clearTimeout(renderGap._t);
+    if (left > 0) renderGap._t = setTimeout(renderGap, 100);
+  }
+  function renderScanHero(bump) {
+    const list = LS.get(scanKey(), []);
+    const ok = list.filter((r) => r.result === "OK").length, ng = list.filter((r) => r.result === "NG").length;
+    const n = $("#scanHeroNum"); n.textContent = ok;
+    $("#scanHeroSub").textContent = `NG ${ng} · รอส่ง ${list.filter((r) => r.queued).length}`;
+    if (bump) { n.classList.remove("bump"); void n.offsetWidth; n.classList.add("bump"); }
+  }
+  async function doScan(raw) {
+    // scanners may add prefixes/suffixes or control characters
+    const serial = String(raw || "").replace(/[\x00-\x1f\x7f]/g, "").trim().toUpperCase();
+    $("#scanInput").value = "";
     if (!serial) return;
     if (!requireUser()) return;
-    if (!API.canStation(S.user, S.station)) { renderSkillWarn(); toast(`${S.user.name} ยังไม่ผ่านการอบรมสถานี ${S.station}`, "ng"); flash("ng", "ไม่มีสิทธิ์สถานีนี้", S.user.name); return; }
+    if (!API.canStation(S.user, S.station)) { renderSkillWarn(); toast(`${S.user.name} ยังไม่ผ่านการอบรมสถานี ${S.station}`, "ng"); flash("ng", "ไม่มีสิทธิ์สถานีนี้", S.user.name); beep(false); return; }
+    if (serial.length < SC.MIN_LEN) { flash("warn", serial, `โค้ดสั้นเกินไป (${serial.length} ตัว) · ยิงบาร์โค้ดใหญ่ที่เป็น Serial`); beep(false); return; }
+    const left = gapLeft();
+    if (left > 0) { flash("wait", "รออีก " + Math.ceil(left / 1000) + " วินาที", `กันเบิ้ล ${SC.GAP_SEC} วินาที · ไม่บันทึก ${serial}`); beep(false); renderGap(); return; }
     const data = { serial, model: S.model, station: S.station, result: S.scanRes, remark: $("#scanRemark").value.trim(), empId: S.user.empId, name: S.user.name, shift: S.shift };
     if (data.result === "NG" && !data.remark) { toast("งาน NG ต้องระบุอาการในหมายเหตุ", "warn"); $("#scanRemark").focus(); return; }
-    $("#scanInput").value = "";
+    const before = LS.get(passedKey(), {})[serial];
+    if (SC.BLOCK_REPEAT && data.result === "OK" && before) {
+      flash("dup", "ซ้ำ! " + serial, `ผ่าน ${S.station} แล้วเมื่อ ${before} · ไม่นับยอดซ้ำ`); beep(false); return;
+    }
+    LS.set(lastKey(), Date.now()); renderGap();
     try {
       const res = await API.submit("trace", data);
+      const now = API.ymd() + " " + API.hm();
+      if (res.duplicate) {
+        markPassed(serial, now);
+        flash("dup", "ซ้ำ! " + serial, (res.warnings || [])[0] || "เคยผ่านสถานีนี้แล้ว · ไม่นับยอดซ้ำ"); beep(false);
+        LS.set(lastKey(), 0); renderGap();
+        return;
+      }
       const warn = (res.warnings || []).join(" · ");
       const rec = { serial, result: data.result, remark: data.remark, name: data.name, time: API.hm(), queued: !res.sent, warn };
-      LS.set(scanKey(), LS.get(scanKey(), []).concat(rec).slice(-300));
-      renderScanFeed();
-      if (warn) { flash("warn", serial, warn); beep(false); }
-      else { flash(data.result === "OK" ? "ok" : "ng", (data.result === "OK" ? "✓ " : "✕ ") + serial, res.sent ? S.station + " · " + data.result : "บันทึกในเครื่อง รอส่ง"); beep(data.result === "OK"); }
+      LS.set(scanKey(), LS.get(scanKey(), []).concat(rec).slice(-500));
+      if (data.result === "OK") markPassed(serial, now);
+      renderScanFeed(); renderScanHero(data.result === "OK");
+      const okCount = LS.get(scanKey(), []).filter((r) => r.result === "OK").length;
+      const extra = `${S.station} วันนี้ ${okCount} ชิ้น` + (res.sent ? "" : " · เน็ตหลุด: เก็บในเครื่องแล้ว รอส่ง");
+      if (warn) { flash("warn", serial, warn, extra); beep(false); }
+      else { flash(data.result === "OK" ? "ok" : "ng", serial, data.result === "OK" ? "ผ่าน OK" : "NG · " + data.remark, extra); beep(data.result === "OK"); }
       if (data.result === "NG") { S.scanRes = "OK"; $$("#scanForm .res").forEach((b) => b.classList.toggle("active", b.dataset.res === "OK")); $("#defectChips").hidden = true; }
       $("#scanRemark").value = "";
       refreshStatus();
     } catch (e) {
+      LS.set(lastKey(), 0); renderGap();
       flash("ng", "บันทึกไม่สำเร็จ", e.message); beep(false);
     }
     $("#scanInput").focus();
@@ -450,7 +524,7 @@
           const codes = await det.detect(v);
           if (codes.length) {
             const val = codes[0].rawValue; const now = Date.now();
-            if (val !== lastVal || now - lastAt > 3000) { lastVal = val; lastAt = now; doScan(val); }
+            if (val !== lastVal || now - lastAt > SC.GAP_SEC * 1000) { lastVal = val; lastAt = now; doScan(val); }
           }
         } catch (e) { /* frame not ready */ }
       }, 350);
@@ -491,6 +565,142 @@
       : `<div class="empty">ไม่มีข้อมูล</div>`;
   }
 
+  // ---------- OEE ----------
+  // A = run time / planned time (planned = shift minus breaks, plus OT when used; run = planned minus Andon stops)
+  // P = (ideal CT x output) / run time      Q = good first time / output      OEE = A x P x Q
+  const toMin = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+  const fmtHm = (m) => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.round(m % 60)).padStart(2, "0");
+  function shiftWindows(st, isToday) {
+    const sh = CFG.SHIFTS.find((x) => x.code === "D") || CFG.SHIFTS[0];
+    const plan = st.plan, hourly = st.hourly || {};
+    const start = toMin(sh.start), end = toMin(sh.end || "17:00");
+    const useOt = !!(sh.ot && ((plan && plan.end && toMin(plan.end) > end) || Object.keys(hourly).some((h) => Number(h) >= Math.floor(toMin(sh.ot[0]) / 60) && hourly[h] > 0)));
+    let win = [[start, end]];
+    if (useOt) win.push([toMin(sh.ot[0]), toMin(plan && plan.end && toMin(plan.end) > toMin(sh.ot[0]) ? plan.end : sh.ot[1])]);
+    (sh.breaks || []).forEach(([b0, b1]) => {
+      const x0 = toMin(b0), x1 = toMin(b1);
+      win = win.flatMap(([a, b]) => (x1 <= a || x0 >= b) ? [[a, b]] : [[a, x0], [x1, b]].filter(([p, q]) => q > p));
+    });
+    return { win, useOt, sh, endAll: Math.max(...win.map((w) => w[1])) };
+  }
+  function overlap(intervals, a, b) { return intervals.reduce((t, [x, y]) => t + Math.max(0, Math.min(y, b) - Math.max(x, a)), 0); }
+  function oeeCalc(st, model, date) {
+    if (!st) return null;
+    const isToday = date === API.ymd();
+    const d = new Date(); const nowMin = isToday ? d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60 : 24 * 60;
+    const { win, useOt, endAll } = shiftWindows(st, isToday);
+    const clipped = win.map(([a, b]) => [a, Math.min(b, nowMin)]).filter(([a, b]) => b > a);
+    const planned = overlap(clipped, 0, 24 * 60);
+    // union of all Andon stops (several stations down at once = one line stop)
+    const stops = (((st.downtime || {}).list) || []).filter((x) => !x.date || x.date === date)
+      .map((x) => [toMin(x.start), x.end ? toMin(x.end) : (isToday ? nowMin : endAll)]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
+    const merged = [];
+    stops.forEach(([a, b]) => { const l = merged[merged.length - 1]; if (l && a <= l[1]) l[1] = Math.max(l[1], b); else merged.push([a, b]); });
+    const down = merged.reduce((t, [a, b]) => t + overlap(clipped, a, b), 0);
+    const run = Math.max(0, planned - down);
+    const k = st.kpi || {}; const output = k.output || 0;
+    const good = k.good != null ? k.good : Math.round(output * (k.fpy == null ? 100 : k.fpy) / 100);
+    const ct = (CFG.IDEAL_CT_SEC || {})[model] || 0;
+    const ideal = ct * output / 60, idealGood = ct * good / 60;
+    const A = planned > 0 ? run / planned : null;
+    const P = run > 0 && ct ? ideal / run : null;
+    const Q = output ? good / output : null;
+    const oee = A != null && P != null && Q != null ? A * P * Q : null;
+    return { A, P, Q, oee, planned, run, down, ideal, idealGood, output, good, ct, useOt, stops: merged.length,
+      loss: { down, speed: Math.max(0, run - ideal), quality: Math.max(0, ideal - idealGood), good: Math.min(idealGood, planned) } };
+  }
+  const pctTxt = (v) => (v == null ? "–" : (Math.round(v * 1000) / 10).toFixed(1));
+  const oeeCls = (v) => (v == null ? "" : v * 100 >= (CFG.OEE_TARGET || 85) ? "ok" : v >= 0.6 ? "warn" : "ng");
+  function countUp(el, to, digits) {
+    const from = Number(el.dataset.v || 0); el.dataset.v = to;
+    if (to == null || isNaN(to)) { el.textContent = "–"; return; }
+    const t0 = performance.now(), dur = 900;
+    const step = (t) => { const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = (from + (to - from) * e).toFixed(digits); if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  // one OEE panel renderer for the plan page and the report page
+  function renderOee(root, st, model, date) {
+    const o = oeeCalc(st, model, date); if (!root) return o;
+    const C = 2 * Math.PI * 80, ARC = 0.75; // 270-degree gauge
+    const val = o && o.oee != null ? Math.min(1, o.oee) : 0;
+    const tgt = (CFG.OEE_TARGET || 85) / 100;
+    const mini = (key, label, en, v, detail) => {
+      const c2 = 2 * Math.PI * 30, fill = v == null ? 0 : Math.min(1, v);
+      return `<div class="oee-mini ${oeeCls(v)}"><svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="30" class="om-bg"/><circle cx="38" cy="38" r="30" class="om-fg" style="stroke-dasharray:${c2.toFixed(1)};stroke-dashoffset:${(c2 * (1 - fill)).toFixed(1)}"/></svg>
+        <div class="om-val mono">${pctTxt(v)}<small>%</small></div><div class="om-lbl"><b>${key}</b> ${label} <span class="en">${en}</span></div><div class="om-detail">${detail}</div></div>`;
+    };
+    if (!o || !o.planned) {
+      root.innerHTML = `<div class="empty">ยังไม่ถึงเวลาทำงานของกะ · OEE จะเริ่มคำนวณเมื่อเริ่มกะ 08:00</div>`; return o;
+    }
+    const L = o.loss, tot = Math.max(o.planned, 1);
+    const seg = (cls, v, label) => v > 0.5 ? `<div class="tb-seg ${cls}" style="flex:${v.toFixed(1)}" title="${label} ${Math.round(v)} นาที">${v / tot > 0.06 ? `<span>${label} ${Math.round(v)} น.</span>` : ""}</div>` : "";
+    root.innerHTML = `
+      <div class="oee-main ${oeeCls(o.oee)}">
+        <svg viewBox="0 0 200 200" class="oee-gauge">
+          <defs><linearGradient id="oeeGrad" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs>
+          <circle cx="100" cy="100" r="80" class="og-bg" style="stroke-dasharray:${(C * ARC).toFixed(1)} ${C.toFixed(1)}"/>
+          <circle cx="100" cy="100" r="80" class="og-fg" style="stroke-dasharray:${(C * ARC * val).toFixed(1)} ${C.toFixed(1)}"/>
+          <line x1="100" y1="12" x2="100" y2="32" class="og-tgt" transform="rotate(${(-135 + 270 * tgt).toFixed(1)} 100 100)"/>
+        </svg>
+        <div class="og-text"><div class="og-val mono"><span class="og-num">${pctTxt(o.oee)}</span><small>%</small></div><div class="og-lbl">OEE ${date === API.ymd() ? "ตอนนี้" : date}</div><div class="og-tgt-lbl">เป้า ${CFG.OEE_TARGET || 85}%</div></div>
+      </div>
+      <div class="oee-side">
+        <div class="oee-minis">
+          ${mini("A", "เดินไลน์", "Availability", o.A, `เดิน ${Math.round(o.run)} / ${Math.round(o.planned)} นาที${o.stops ? ` · หยุด ${o.stops} ครั้ง` : ""}`)}
+          ${mini("P", "ความเร็ว", "Performance", o.P, o.ct ? `${o.output} ชิ้น × CT ${o.ct} วิ = ${Math.round(o.ideal)} นาที` : "ยังไม่ได้ตั้ง CT ของรุ่นนี้")}
+          ${mini("Q", "คุณภาพ", "Quality", o.Q, `งานดี ${o.good} / ${o.output} ชิ้น`)}
+        </div>
+        <div class="timebar-wrap"><div class="tb-head"><b>เวลาผลิตตามแผน ${Math.round(o.planned)} นาที</b><span class="muted">${o.useOt ? "รวม OT" : "ไม่รวม OT"} · หักพัก 10:00, 12:00, 15:00</span></div>
+          <div class="timebar">${seg("tb-good", L.good, "งานดี")}${seg("tb-q", L.quality, "NG")}${seg("tb-p", L.speed, "ช้ากว่า CT")}${seg("tb-a", L.down, "หยุดไลน์")}${L.good + L.quality + L.speed + L.down < 0.5 ? `<div class="tb-seg tb-empty" style="flex:1"><span>ยังไม่มีข้อมูล</span></div>` : ""}</div>
+          <div class="tb-legend"><span><i class="tb-good"></i>งานดี</span><span><i class="tb-q"></i>เสียเวลาไปกับ NG</span><span><i class="tb-p"></i>ช้ากว่า CT มาตรฐาน</span><span><i class="tb-a"></i>หยุดไลน์ (Andon)</span></div>
+        </div>
+      </div>`;
+    const fg = root.querySelector(".og-fg"); fg.style.strokeDasharray = `0 ${C.toFixed(1)}`;
+    requestAnimationFrame(() => requestAnimationFrame(() => { fg.style.strokeDasharray = `${(C * ARC * val).toFixed(1)} ${C.toFixed(1)}`; }));
+    const num = root.querySelector(".og-num"); num.dataset.v = root.dataset.last || 0; root.dataset.last = o.oee == null ? 0 : o.oee * 100;
+    countUp(num, o.oee == null ? null : Math.round(o.oee * 1000) / 10, 1);
+    return o;
+  }
+
+  // ---------- end-of-shift report (CSV that opens in Excel) ----------
+  function shiftReportDue() {
+    const sh = CFG.SHIFTS[0]; const d = new Date(); const m = d.getHours() * 60 + d.getMinutes();
+    const ends = [toMin(sh.end)].concat(sh.ot ? [toMin(sh.ot[1])] : []);
+    return ends.some((e) => m >= e && m < e + 90);
+  }
+  async function exportShiftReport(date) {
+    date = date || API.ymd();
+    try {
+      toast("กำลังสร้างรายงานสิ้นกะ…");
+      await API.flush();
+      const [r, tr] = await Promise.all([API.report(S.model, date), API.exportRows(S.model, date).catch(() => ({ header: [], rows: [] }))]);
+      const o = oeeCalc(r, S.model, date) || {};
+      const k = r.kpi || {}; const p = r.plan;
+      const pct = (v) => (v == null ? "-" : (Math.round(v * 1000) / 10) + "%");
+      const L = [];
+      L.push(["รายงานสิ้นกะ PIU Line / End-of-shift report"]);
+      L.push(["รุ่น", S.model], ["วันที่", date], ["สร้างเมื่อ", API.ymd() + " " + API.hm()], ["ผู้ออกรายงาน", S.user ? S.user.name : "-"], [""]);
+      L.push(["สรุป OEE"], ["OEE", pct(o.oee)], ["A เดินไลน์", pct(o.A), `เดิน ${Math.round(o.run || 0)} จาก ${Math.round(o.planned || 0)} นาที`],
+        ["P ความเร็ว", pct(o.P), `${o.output || 0} ชิ้น x CT ${o.ct || "-"} วินาที`], ["Q คุณภาพ", pct(o.Q), `งานดี ${o.good || 0} จาก ${o.output || 0}`], ["เป้า OEE", (CFG.OEE_TARGET || 85) + "%"], [""]);
+      L.push(["แผน vs ผลผลิต"], ["แผน", p ? p.target : "-"], ["ผลิตได้", k.output || 0], ["ส่วนต่าง", p ? (k.output || 0) - p.target : "-"], ["เข้าไลน์", k.input || 0], ["NG", k.ng || 0], ["FPY", k.fpy == null ? "-" : k.fpy + "%"], ["หยุดไลน์ (นาที)", Math.round(o.down || 0)], [""]);
+      L.push(["ผลผลิตรายชั่วโมง"], ["ชั่วโมง", "ชิ้น"]);
+      Object.keys(r.hourly || {}).sort().forEach((h) => L.push([h + ":00", r.hourly[h]]));
+      L.push([""], ["สรุปรายสถานี"], ["สถานี", "OK", "NG", "First Piece"]);
+      S.stations.forEach((s) => { const x = (r.stations || {})[s.code] || {}; L.push([s.code, x.ok || 0, x.ng || 0, x.fp ? x.fp.result + " " + x.fp.time : "ยังไม่ตรวจ"]); });
+      L.push([""], ["อาการเสีย"], ["อาการ", "จำนวน"]);
+      Object.entries(r.defects || {}).sort((a, b) => b[1] - a[1]).forEach(([d2, n]) => L.push([d2, n]));
+      L.push([""], ["หยุดไลน์ / Andon"], ["สถานี", "เริ่ม", "จบ", "นาที", "สาเหตุ", "รายละเอียด"]);
+      (((r.downtime || {}).list) || []).forEach((x) => L.push([x.station, x.start, x.end || "ยังไม่ปิด", x.minutes || 0, x.category, x.detail || ""]));
+      L.push([""], ["รายการสแกนทั้งหมด"], tr.header || []);
+      (tr.rows || []).forEach((row) => L.push(row));
+      const csv = L.map((row) => row.map((v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+      const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `PIU_ShiftReport_${S.model}_${date}.csv`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast("ดาวน์โหลดรายงานสิ้นกะแล้ว", "ok");
+    } catch (e) { toast("สร้างรายงานไม่ได้: " + e.message, "ng"); }
+  }
+
   // ---------- PLAN ----------
   function planCalc() {
     const st = S.status || {}; const plan = st.plan; const hourly = st.hourly || {};
@@ -523,6 +733,10 @@
     $("#planRing").style.stroke = gap == null || gap >= 0 ? "var(--ok)" : "var(--warn)";
     $("#planRate").textContent = c.plan ? c.rate.toFixed(1) : "–";
     $("#planEta").textContent = c.plan ? c.eta : "–";
+    renderOee($("#oeePanel"), S.status, S.model, API.ymd());
+    $("#shiftEndBanner").hidden = !shiftReportDue();
+    $("#planQueued").hidden = !(S.status && S.status.queuedCount);
+    $("#planQueued").textContent = S.status && S.status.queuedCount ? `รวม ${S.status.queuedCount} รายการที่ยังรอส่ง (เน็ตหลุด)` : "";
     // hourly bars
     const hours = [];
     const from = c.plan ? c.sh : 8, to = c.plan ? (c.em > 0 ? c.eh : c.eh - 1) : 17;
@@ -648,8 +862,9 @@
     try { S.report = await API.report(S.model, date); } catch (e) { $("#repSub").textContent = "โหลดไม่ได้: " + e.message; return; }
     const r = S.report, k = r.kpi || {};
     $("#repSub").textContent = S.model + " · " + date + (r.fromCache ? " · (ข้อมูลในเครื่อง)" : "");
+    renderOee($("#repOee"), r, S.model, date);
     const dtMin = (r.downtime && r.downtime.minutes) || 0;
-    $("#repKpis").innerHTML = [["เข้าไลน์", k.input || 0, ""], ["ผลิตเสร็จ", k.output || 0, "ok"], ["NG", k.ng || 0, "ng"], ["FPY", k.fpy == null ? "–" : k.fpy + "%", ""], ["หยุดไลน์ (นาที)", dtMin, dtMin ? "ng" : ""]]
+    $("#repKpis").innerHTML = [["เข้าไลน์", k.input || 0, ""], ["ผลิตเสร็จ", k.output || 0, "ok"], ["NG", k.ng || 0, "ng"], ["FPY", k.fpy == null ? "–" : k.fpy + "%", ""], ["หยุดไลน์ (นาที)", dtMin, dtMin ? "ng" : ""], ["OEE", (() => { const o = oeeCalc(r, S.model, date); return o && o.oee != null ? pctTxt(o.oee) + "%" : "–"; })(), oeeCls((oeeCalc(r, S.model, date) || {}).oee)]]
       .map(([l, v, c]) => `<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-val ${c}">${v}</div></div>`).join("");
     $("#repTable").innerHTML = `<tr><th>สถานี</th><th>ชื่อ</th><th>OK</th><th>NG</th><th>First Piece</th><th>หยุดไลน์</th></tr>` + S.stations.map((s) => {
       const x = r.stations[s.code] || {}; const dt = ((r.downtime && r.downtime.list) || []).filter((d) => d.station === s.code).reduce((t, d) => t + (d.minutes || 0), 0);
@@ -1000,6 +1215,9 @@
     $("#andonForm").addEventListener("submit", openAndon);
     $("#andonCancel").onclick = () => $("#andonDlg").close();
     $("#planEditBtn").onclick = openPlan;
+    $("#planReportBtn").onclick = () => exportShiftReport(API.ymd());
+    $("#shiftEndBtn").onclick = () => exportShiftReport(API.ymd());
+    $("#repShift").onclick = () => exportShiftReport($("#repDate").value || API.ymd());
     $("#planForm").addEventListener("submit", savePlan);
     $("#planCancel").onclick = () => $("#planDlg").close();
     $("#ngFilter").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; S.ngFilter = b.dataset.f; $$("#ngFilter button").forEach((x) => x.classList.toggle("active", x === b)); renderNg(); });
@@ -1072,6 +1290,13 @@
     window.addEventListener("online", () => { renderNet(); API.flush().then(refreshStatus); });
     window.addEventListener("offline", renderNet);
     API.onQueue((n) => { $("#queueCount").textContent = n; $("#queuePill").classList.toggle("has-queue", n > 0); });
+    // handheld scanner = keyboard: if nothing is focused on the scan tab, send the keys to the scan box
+    document.addEventListener("keydown", (e) => {
+      if (S.view !== "line" || !S.station || S.tab !== "scan" || $("dialog[open]") || e.ctrlKey || e.altKey || e.metaKey) return;
+      const a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+      if (e.key.length === 1 || e.key === "Enter") $("#scanInput").focus();
+    }, true);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.station && S.view === "line" && !$("dialog[open]")) closeStation(); });
   }
 

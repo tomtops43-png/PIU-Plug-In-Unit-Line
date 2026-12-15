@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=9">
+  <link rel="stylesheet" href="assets/css/app.css?v=10">
 </head>
 <body>
   <!-- ============ LOGIN GATE (full screen until an employee logs in) ============ -->
@@ -177,6 +177,7 @@
         <div class="kpi"><div class="kpi-label">งานเสีย <span class="en">NG</span></div><div class="kpi-val ng" id="kpiNg">0</div><div class="kpi-foot">ทุกสถานี</div></div>
         <div class="kpi"><div class="kpi-label">FPY</div><div class="kpi-val" id="kpiFpy">–</div><div class="kpi-bar"><span id="kpiFpyBar"></span></div></div>
         <div class="kpi"><div class="kpi-label">ความพร้อมไลน์ <span class="en">Readiness</span></div><div class="kpi-val" id="kpiReady">0/7</div><div class="kpi-foot">Daily + First Piece ครบ</div></div>
+        <div class="kpi kpi-oee"><div class="kpi-label">OEE <span class="en">สด · Live</span></div><div class="kpi-val" id="kpiOee">–</div><div class="kpi-foot mono" id="kpiOeeFoot">-</div></div>
       </div>
 
       <div class="line-board">
@@ -303,7 +304,8 @@
       <div class="tab-panel" data-panel="scan">
         <div class="grid-2">
           <div class="card scan-card">
-            <div class="card-head"><h3>สแกนงานผ่านสถานี <span class="en">Station pass</span></h3></div>
+            <div class="card-head"><h3>สแกนงานผ่านสถานี <span class="en">Station pass</span></h3>
+              <div class="scan-hero"><span class="mono" id="scanHeroNum">0</span><div><b>ชิ้น OK วันนี้</b><small id="scanHeroSub">NG 0 · รอส่ง 0</small></div></div></div>
             <div class="banner ng" id="skillWarn" hidden></div>
             <form id="scanForm">
               <div class="scan-box">
@@ -311,6 +313,7 @@
                 <input id="scanInput" class="input mono scan-input" placeholder="ยิงบาร์โค้ด / QR ที่นี่" autocomplete="off" autocapitalize="characters">
                 <button type="button" class="icon-btn" id="camBtn" title="ใช้กล้อง"><svg viewBox="0 0 24 24" class="ico"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
               </div>
+              <div class="scan-gap" id="scanGap"><div class="scan-gap-track"><div class="scan-gap-fill" id="scanGapFill"></div></div><span id="scanGapText">พร้อมสแกน · Ready</span></div>
               <div class="result-pick">
                 <button type="button" data-res="OK" class="res res-ok active">OK ผ่าน</button>
                 <button type="button" data-res="NG" class="res res-ng">NG ไม่ผ่าน</button>
@@ -320,7 +323,6 @@
               <button class="btn btn-primary btn-lg w-full" type="submit">บันทึก</button>
             </form>
             <video id="camVideo" playsinline muted hidden></video>
-            <div id="scanFlash" class="scan-flash" hidden></div>
           </div>
           <div class="card">
             <div class="card-head"><h3>สแกนล่าสุดที่สถานีนี้</h3><span class="muted" id="scanCount">0 ชิ้น</span></div>
@@ -334,8 +336,11 @@
     <section id="view-plan" class="view">
       <div class="line-head">
         <div><h1>แผนผลิต vs ผลผลิตจริง <span class="en">Plan vs actual</span></h1><p class="muted" id="planSub">-</p></div>
-        <button class="btn btn-ghost" id="planEditBtn">ตั้งแผนวันนี้</button>
+        <div class="row gap-s wrap"><button class="btn btn-ghost" id="planReportBtn">⬇ รายงานสิ้นกะ</button><button class="btn btn-ghost" id="planEditBtn">ตั้งแผนวันนี้</button></div>
       </div>
+      <div class="banner shift-end" id="shiftEndBanner" hidden><span>🏁 จบกะแล้ว รายงานสิ้นกะพร้อมดาวน์โหลด (OEE, ยอดรายชั่วโมง, NG, หยุดไลน์, รายการสแกน)</span><button class="btn btn-primary" id="shiftEndBtn">ดาวน์โหลดรายงาน</button></div>
+      <p class="muted small" id="planQueued" hidden></p>
+      <div class="card oee-card"><div class="card-head"><h3>OEE สด <span class="en">Overall Equipment Effectiveness</span></h3><span class="live-tag"><i></i>LIVE</span></div><div class="oee-wrap" id="oeePanel"></div></div>
       <div class="plan-hero">
         <div class="ring-wrap"><svg viewBox="0 0 120 120" class="ring"><circle cx="60" cy="60" r="52" class="ring-bg"/><circle cx="60" cy="60" r="52" class="ring-fg" id="planRing"/></svg>
           <div class="ring-text"><div class="mono big" id="planPct">0%</div><div class="muted">ของแผน</div></div></div>
@@ -377,8 +382,9 @@
     <!-- ============ REPORT ============ -->
     <section id="view-report" class="view">
       <div class="line-head"><div><h1>รายงานประจำวัน <span class="en">Daily report</span></h1><p class="muted" id="repSub">-</p></div>
-        <div class="row gap-s wrap no-print"><input type="date" id="repDate" class="input w-date"><button class="btn btn-ghost" id="repCsv">Export CSV</button><button class="btn btn-primary" id="repPrint">พิมพ์ / PDF</button></div></div>
+        <div class="row gap-s wrap no-print"><input type="date" id="repDate" class="input w-date"><button class="btn btn-ghost" id="repCsv">Export CSV</button><button class="btn btn-ghost" id="repShift">⬇ รายงานสิ้นกะ</button><button class="btn btn-primary" id="repPrint">พิมพ์ / PDF</button></div></div>
       <div class="kpis" id="repKpis"></div>
+      <div class="card oee-card mt"><div class="card-head"><h3>OEE ของวัน <span class="en">A × P × Q</span></h3></div><div class="oee-wrap" id="repOee"></div></div>
       <div class="card mt"><div class="card-head"><h3>สรุปรายสถานี</h3></div><div class="table-wrap"><table class="tbl" id="repTable"></table></div></div>
       <div class="grid-2">
         <div class="card"><div class="card-head"><h3>ใบตรวจเช็คประจำวัน</h3></div><div id="repDaily"></div></div>
@@ -533,8 +539,9 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=9"></script>
-  <script src="assets/js/api.js?v=9"></script>
-  <script src="assets/js/app.js?v=9"></script>
+  <script src="assets/js/config.js?v=10"></script>
+  <script src="assets/js/api.js?v=10"></script>
+  <script src="assets/js/app.js?v=10"></script>
+  <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
