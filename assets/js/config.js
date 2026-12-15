@@ -82,6 +82,9 @@ window.PIU_DEMO = {
   ],
   // โครงเดียวกับชีต Master: type, model, station, step, item, criteria, inputType, min, max, unit, note
   master: [
+    // Type MODEL = รายชื่อรุ่น: item = ชื่อสั้น, criteria = คำอธิบาย, note = เลขเอกสาร, ct = CT มาตรฐาน (วินาที/ชิ้น), packQty = ชิ้นต่อ 1 สแกน
+    { type: "MODEL", model: "KSB100DTR48S332-7978-3", item: "KSB100", criteria: "63A · Metal box", ct: 415.2, packQty: 1 },
+    { type: "MODEL", model: "KSB125HD402-8515-2", item: "KSB125", criteria: "125A", ct: 236.7, packQty: 1 },
     { type: "DAILY", model: "*", station: "*", step: 1, item: "พื้นที่ทำงานสะอาด เป็นระเบียบ (ตัวอย่าง)", inputType: "OKNG" },
     { type: "DAILY", model: "*", station: "*", step: 2, item: "OWS ฉบับล่าสุดอยู่ที่สถานี (ตัวอย่าง)", inputType: "OKNG" },
     { type: "DAILY", model: "*", station: "*", step: 3, item: "เครื่องมือพร้อมใช้ สติกเกอร์สอบเทียบไม่หมดอายุ (ตัวอย่าง)", inputType: "OKNG" },
