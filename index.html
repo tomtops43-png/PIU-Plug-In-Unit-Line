@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=10">
+  <link rel="stylesheet" href="assets/css/app.css?v=11">
 </head>
 <body>
   <!-- ============ LOGIN GATE (full screen until an employee logs in) ============ -->
@@ -149,6 +149,7 @@
 
   <!-- ============ MAIN MENU ============ -->
   <nav class="mainnav" id="mainNav" aria-label="เมนูหลัก">
+    <button data-view="pack" class="nav-pack"><svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg><span>สแกนแพ็ค</span></button>
     <button data-view="line" class="active"><svg viewBox="0 0 24 24" class="ico"><path d="M3 20h18M5 20V9l4 3V9l4 3V9l4 3V4h2v16"/></svg><span>ไลน์ผลิต</span></button>
     <button data-view="plan"><svg viewBox="0 0 24 24" class="ico"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>แผน / ผลผลิต</span></button>
     <button data-view="ng"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg><span>NG / ซ่อม</span><b class="nav-badge" id="navNg" hidden>0</b></button>
@@ -172,8 +173,8 @@
       <div class="andon-strip" id="andonStrip" hidden></div>
 
       <div class="kpis">
-        <div class="kpi"><div class="kpi-label">เข้าไลน์วันนี้ <span class="en">Input</span></div><div class="kpi-val" id="kpiIn">0</div><div class="kpi-foot">สแกนที่ ST.01</div></div>
-        <div class="kpi"><div class="kpi-label">ผลิตเสร็จ <span class="en">Output</span></div><div class="kpi-val ok" id="kpiOut">0</div><div class="kpi-foot">ผ่าน ST.07</div></div>
+        <div class="kpi"><div class="kpi-label">แพ็คแล้ว <span class="en">Boxes</span></div><div class="kpi-val" id="kpiIn">0</div><div class="kpi-foot">กล่องที่สแกนวันนี้</div></div>
+        <div class="kpi"><div class="kpi-label">ผลิตเสร็จ <span class="en">Output</span></div><div class="kpi-val ok" id="kpiOut">0</div><div class="kpi-foot">ชิ้น (จากสแกนแพ็ค)</div></div>
         <div class="kpi"><div class="kpi-label">งานเสีย <span class="en">NG</span></div><div class="kpi-val ng" id="kpiNg">0</div><div class="kpi-foot">ทุกสถานี</div></div>
         <div class="kpi"><div class="kpi-label">FPY</div><div class="kpi-val" id="kpiFpy">–</div><div class="kpi-bar"><span id="kpiFpyBar"></span></div></div>
         <div class="kpi"><div class="kpi-label">ความพร้อมไลน์ <span class="en">Readiness</span></div><div class="kpi-val" id="kpiReady">0/7</div><div class="kpi-foot">Daily + First Piece ครบ</div></div>
@@ -233,7 +234,6 @@
         <button data-tab="ows" class="active"><svg viewBox="0 0 24 24" class="ico"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>OWS</button>
         <button data-tab="daily"><svg viewBox="0 0 24 24" class="ico"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg>Daily Check<span class="tab-dot" id="dotDaily"></span></button>
         <button data-tab="fp"><svg viewBox="0 0 24 24" class="ico"><path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z"/></svg>First Piece<span class="tab-dot" id="dotFp"></span></button>
-        <button data-tab="scan"><svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>สแกน Serial</button>
         <button data-tab="docs"><svg viewBox="0 0 24 24" class="ico"><path d="M3 7h6l2 2h10v10H3z"/></svg>เอกสาร<span class="nav-badge" id="stDocCount" hidden></span></button>
       </nav>
 
@@ -300,35 +300,52 @@
         </div>
       </div>
 
-      <!-- SCAN -->
-      <div class="tab-panel" data-panel="scan">
-        <div class="grid-2">
-          <div class="card scan-card">
-            <div class="card-head"><h3>สแกนงานผ่านสถานี <span class="en">Station pass</span></h3>
-              <div class="scan-hero"><span class="mono" id="scanHeroNum">0</span><div><b>ชิ้น OK วันนี้</b><small id="scanHeroSub">NG 0 · รอส่ง 0</small></div></div></div>
-            <div class="banner ng" id="skillWarn" hidden></div>
-            <form id="scanForm">
-              <div class="scan-box">
-                <svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
-                <input id="scanInput" class="input mono scan-input" placeholder="ยิงบาร์โค้ด / QR ที่นี่" autocomplete="off" autocapitalize="characters">
-                <button type="button" class="icon-btn" id="camBtn" title="ใช้กล้อง"><svg viewBox="0 0 24 24" class="ico"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-              </div>
-              <div class="scan-gap" id="scanGap"><div class="scan-gap-track"><div class="scan-gap-fill" id="scanGapFill"></div></div><span id="scanGapText">พร้อมสแกน · Ready</span></div>
-              <div class="result-pick">
-                <button type="button" data-res="OK" class="res res-ok active">OK ผ่าน</button>
-                <button type="button" data-res="NG" class="res res-ng">NG ไม่ผ่าน</button>
-              </div>
-              <div class="chips-pick" id="defectChips" hidden></div>
-              <input id="scanRemark" class="input" placeholder="หมายเหตุ (ถ้า NG ระบุอาการ)">
-              <button class="btn btn-primary btn-lg w-full" type="submit">บันทึก</button>
-            </form>
-            <video id="camVideo" playsinline muted hidden></video>
-          </div>
-          <div class="card">
-            <div class="card-head"><h3>สแกนล่าสุดที่สถานีนี้</h3><span class="muted" id="scanCount">0 ชิ้น</span></div>
-            <ul id="scanFeed" class="feed"></ul>
-          </div>
+    </section>
+
+    <!-- ============ PACK SCAN (one scanner at the end of the line) ============ -->
+    <section id="view-pack" class="view">
+      <div class="pk-head">
+        <div><h1>สแกนงานแพ็ค <span class="en">Pack scan · Output</span></h1>
+          <div class="pk-models" id="pkModels"></div></div>
+        <div class="row gap-s wrap no-print">
+          <label class="pk-qty">1 สแกน = <input id="pkQty" type="number" min="1" max="999" class="input mono"> ชิ้น</label>
+          <button class="btn btn-ghost" id="pkPlan">ตั้งแผน</button>
+          <button class="btn btn-ghost" id="pkReport">⬇ รายงานสิ้นกะ</button>
+          <button class="btn btn-primary" id="pkFull">⛶ เต็มจอ</button>
         </div>
+      </div>
+      <div class="banner shift-end" id="pkShiftEnd" hidden><span>🏁 จบกะแล้ว รายงานสิ้นกะพร้อมดาวน์โหลด</span><button class="btn btn-primary" id="pkShiftEndBtn">ดาวน์โหลดรายงาน</button></div>
+      <div class="pk-grid">
+        <div class="card pk-main">
+          <form id="pkForm" autocomplete="off">
+            <div class="pk-scan">
+              <svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
+              <input id="pkInput" class="input mono" placeholder="ยิงบาร์โค้ดกล่องที่แพ็คแล้ว" autocapitalize="characters">
+              <div class="seg pk-res" id="pkRes"><button type="button" data-res="OK" class="active">OK</button><button type="button" data-res="NG">NG</button></div>
+            </div>
+            <div class="pk-defect" id="pkDefectRow" hidden><select id="pkDefect" class="input"></select></div>
+          </form>
+          <div class="scan-gap" id="pkGap"><div class="scan-gap-track"><div class="scan-gap-fill" id="pkGapFill"></div></div><span id="pkGapText">พร้อมสแกน · Ready</span></div>
+          <div class="pk-hero">
+            <div class="pk-ring" id="pkRingWrap">
+              <svg viewBox="0 0 220 220"><defs><linearGradient id="pkGrad" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs>
+                <circle cx="110" cy="110" r="92" class="pr-bg"/><circle cx="110" cy="110" r="92" class="pr-fg" id="pkRing"/></svg>
+              <div class="pk-ring-text"><div class="pk-label">ผลิตได้วันนี้</div><div class="pk-actual mono" id="pkActual">0</div><div class="pk-target mono" id="pkTarget">/ –</div><div class="pk-pct" id="pkPct">-</div></div>
+            </div>
+            <div class="pk-stats">
+              <div class="pk-stat"><span>ควรได้ ณ ตอนนี้</span><b class="pk-stat-val mono" id="pkShould">–</b></div>
+              <div class="pk-stat"><span>ส่วนต่าง</span><b class="pk-stat-val mono" id="pkGapNum">–</b></div>
+              <div class="pk-stat"><span>อัตรา (ชิ้น/ชม.)</span><b class="pk-stat-val mono" id="pkRate">–</b></div>
+              <div class="pk-stat"><span>คาดว่าจบ</span><b class="pk-stat-val mono" id="pkEta">–</b></div>
+            </div>
+          </div>
+          <p class="pk-queued" id="pkQueued" hidden></p>
+          <div class="pk-feed-head"><h3>สแกนล่าสุด</h3><span class="muted" id="pkCount">0 กล่อง</span></div><ul class="feed pk-feed" id="pkFeed"></ul>
+        </div>
+        <div class="card pk-oee"><div class="card-head"><h3>OEE สด <span class="en">A × P × Q</span></h3><span class="live-tag"><i></i>LIVE</span></div><div class="oee-wrap compact" id="pkOee"></div></div>
+      </div>
+      <div class="pk-grid2 one">
+        <div class="card"><div class="card-head"><h3>ยอดรายชั่วโมง <span class="en">Hourly</span></h3><div class="legend"><span><i class="lg lg-ok"></i>ได้ตามเป้า</span><span><i class="lg lg-ng"></i>ต่ำกว่าเป้า</span><span><i class="lg lg-line"></i>เป้า/ชม.</span></div></div><div class="hourly pk-hourly" id="pkHourly"></div></div>
       </div>
     </section>
 
@@ -353,7 +370,7 @@
           <div class="kpi"><div class="kpi-label">คาดว่าจบ <span class="en">Forecast</span></div><div class="kpi-val" id="planEta">–</div></div>
         </div>
       </div>
-      <div class="card"><div class="card-head"><h3>ผลผลิตรายชั่วโมง <span class="en">Hourly output (ผ่าน ST.07)</span></h3><div class="legend"><span><i class="lg lg-ok"></i>ได้ตามเป้า</span><span><i class="lg lg-ng"></i>ต่ำกว่าเป้า</span><span><i class="lg lg-line"></i>เป้า/ชม.</span></div></div>
+      <div class="card"><div class="card-head"><h3>ผลผลิตรายชั่วโมง <span class="en">Hourly output (สแกนแพ็ค)</span></h3><div class="legend"><span><i class="lg lg-ok"></i>ได้ตามเป้า</span><span><i class="lg lg-ng"></i>ต่ำกว่าเป้า</span><span><i class="lg lg-line"></i>เป้า/ชม.</span></div></div>
         <div class="hourly" id="hourlyChart"></div>
       </div>
     </section>
@@ -539,9 +556,9 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=10"></script>
-  <script src="assets/js/api.js?v=10"></script>
-  <script src="assets/js/app.js?v=10"></script>
+  <script src="assets/js/config.js?v=11"></script>
+  <script src="assets/js/api.js?v=11"></script>
+  <script src="assets/js/app.js?v=11"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

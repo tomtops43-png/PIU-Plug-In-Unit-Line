@@ -134,7 +134,7 @@
         </button>`;
     }).join("");
     const k = (S.status && S.status.kpi) || {};
-    $("#kpiIn").textContent = k.input || 0;
+    $("#kpiIn").textContent = k.scans != null ? k.scans : (k.output || 0);
     $("#kpiOut").textContent = k.output || 0;
     $("#kpiNg").textContent = k.ng || 0;
     $("#kpiFpy").textContent = k.fpy == null ? "–" : k.fpy + "%";
@@ -177,8 +177,9 @@
       if (j.data.station === S.stations[0].code) x.kpi.input = (x.kpi.input || 0) + 1;
       if (j.data.result === "NG") x.kpi.ng = (x.kpi.ng || 0) + 1;
       if (j.data.station === last && j.data.result === "OK") {
-        x.kpi.output = (x.kpi.output || 0) + 1; if (x.kpi.good != null) x.kpi.good++;
-        const h = API.hm(new Date(j.createdAt)).slice(0, 2); x.hourly[h] = (x.hourly[h] || 0) + 1;
+        const q = Math.max(1, Number(j.data.qty) || 1);
+        x.kpi.output = (x.kpi.output || 0) + q; if (x.kpi.good != null) x.kpi.good += q; x.kpi.scans = (x.kpi.scans || 0) + 1;
+        const h = API.hm(new Date(j.createdAt)).slice(0, 2); x.hourly[h] = (x.hourly[h] || 0) + q;
       }
     });
     x.queuedCount = jobs.length;
@@ -225,13 +226,13 @@
     $("#stName").textContent = info.name;
     $("#stModel").textContent = S.model + (info.desc ? " · " + info.desc : "");
     S.daily = {}; S.fp = {};
-    renderSkillWarn(); renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderScanFeed(); renderScanHero(); renderGap(); renderStationDots();
+    renderSkillWarn(); renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderStationDots();
     setTab(S.tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
     history.replaceState(null, "", "#" + encodeURIComponent(S.model) + "/" + code);
   }
   function closeStation() {
-    S.station = null; stopCam();
+    S.station = null;
     $("#view-station").classList.remove("active");
     $("#view-line").classList.add("active");
     history.replaceState(null, "", "#");
@@ -246,7 +247,6 @@
     S.tab = tab;
     $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.dataset.panel === tab));
-    if (tab === "scan") setTimeout(() => $("#scanInput").focus(), 50); else stopCam();
   }
   function renderStationDots() {
     const x = stationState(S.station);
@@ -421,17 +421,7 @@
     } finally { btn.disabled = false; }
   }
 
-  // ---------- scan ----------
-  const scanKey = () => "piu.scans." + S.model + "." + S.station + "." + API.ymd();
-  function renderScanFeed() {
-    const list = LS.get(scanKey(), []);
-    $("#scanCount").textContent = list.length + " ชิ้น";
-    $("#scanFeed").innerHTML = list.length ? list.slice().reverse().slice(0, 50).map((r) =>
-      `<li><span class="t">${esc(r.time)}</span><div><div class="s">${esc(r.serial)}</div><div class="sub">${esc(r.name)}${r.warn ? " · ⚠ " + esc(r.warn) : ""}${r.remark ? " · " + esc(r.remark) : ""}</div></div>
-       <span class="badge ${r.queued ? "q" : r.result === "NG" ? "ng" : "ok"}">${r.queued ? "รอส่ง" : esc(r.result)}</span></li>`).join("")
-      : `<li class="empty">ยังไม่มีการสแกนที่สถานีนี้วันนี้</li>`;
-  }
-  // full-screen result splash: big icon, serial, station count; never blocks the next scan
+  // ---------- scan result splash (full screen, never blocks the next scan) ----------
   function flash(kind, title, sub, extra) {
     const f = $("#scanOverlay");
     const icon = { ok: "✓", ng: "✕", warn: "!", wait: "⏳", dup: "⟲" }[kind] || "✓";
@@ -440,116 +430,22 @@
     clearTimeout(flash._t); flash._t = setTimeout(() => (f.className = "scan-overlay " + kind), kind === "ok" ? 1100 : 2000);
   }
   const SC = Object.assign({ GAP_SEC: 10, MIN_LEN: 6, BLOCK_REPEAT: true }, CFG.SCAN || {});
-  const lastKey = () => "piu.scanLast." + S.station;
-  const passedKey = () => "piu.passed." + S.model + "." + S.station;
-  function gapLeft() { return Math.max(0, SC.GAP_SEC * 1000 - (Date.now() - Number(LS.get(lastKey(), 0)))); }
-  function markPassed(serial, when) {
-    const m = LS.get(passedKey(), {}); m[serial] = when;
-    const keys = Object.keys(m); if (keys.length > 3000) keys.slice(0, keys.length - 3000).forEach((k) => delete m[k]);
-    LS.set(passedKey(), m);
-  }
-  // 10-second lock bar under the scan box
-  function renderGap() {
-    const el = $("#scanGap"); if (!el || !S.station) return;
-    const left = gapLeft();
-    el.classList.toggle("busy", left > 0);
-    $("#scanGapFill").style.transform = `scaleX(${(left / (SC.GAP_SEC * 1000)).toFixed(3)})`;
-    $("#scanGapText").textContent = left > 0 ? `กันเบิ้ล · สแกนชิ้นถัดไปได้ใน ${Math.ceil(left / 1000)} วินาที` : "พร้อมสแกน · Ready";
-    clearTimeout(renderGap._t);
-    if (left > 0) renderGap._t = setTimeout(renderGap, 100);
-  }
-  function renderScanHero(bump) {
-    const list = LS.get(scanKey(), []);
-    const ok = list.filter((r) => r.result === "OK").length, ng = list.filter((r) => r.result === "NG").length;
-    const n = $("#scanHeroNum"); n.textContent = ok;
-    $("#scanHeroSub").textContent = `NG ${ng} · รอส่ง ${list.filter((r) => r.queued).length}`;
-    if (bump) { n.classList.remove("bump"); void n.offsetWidth; n.classList.add("bump"); }
-  }
-  async function doScan(raw) {
-    // scanners may add prefixes/suffixes or control characters
-    const serial = String(raw || "").replace(/[\x00-\x1f\x7f]/g, "").trim().toUpperCase();
-    $("#scanInput").value = "";
-    if (!serial) return;
-    if (!requireUser()) return;
-    if (!API.canStation(S.user, S.station)) { renderSkillWarn(); toast(`${S.user.name} ยังไม่ผ่านการอบรมสถานี ${S.station}`, "ng"); flash("ng", "ไม่มีสิทธิ์สถานีนี้", S.user.name); beep(false); return; }
-    if (serial.length < SC.MIN_LEN) { flash("warn", serial, `โค้ดสั้นเกินไป (${serial.length} ตัว) · ยิงบาร์โค้ดใหญ่ที่เป็น Serial`); beep(false); return; }
-    const left = gapLeft();
-    if (left > 0) { flash("wait", "รออีก " + Math.ceil(left / 1000) + " วินาที", `กันเบิ้ล ${SC.GAP_SEC} วินาที · ไม่บันทึก ${serial}`); beep(false); renderGap(); return; }
-    const data = { serial, model: S.model, station: S.station, result: S.scanRes, remark: $("#scanRemark").value.trim(), empId: S.user.empId, name: S.user.name, shift: S.shift };
-    if (data.result === "NG" && !data.remark) { toast("งาน NG ต้องระบุอาการในหมายเหตุ", "warn"); $("#scanRemark").focus(); return; }
-    const before = LS.get(passedKey(), {})[serial];
-    if (SC.BLOCK_REPEAT && data.result === "OK" && before) {
-      flash("dup", "ซ้ำ! " + serial, `ผ่าน ${S.station} แล้วเมื่อ ${before} · ไม่นับยอดซ้ำ`); beep(false); return;
-    }
-    LS.set(lastKey(), Date.now()); renderGap();
-    try {
-      const res = await API.submit("trace", data);
-      const now = API.ymd() + " " + API.hm();
-      if (res.duplicate) {
-        markPassed(serial, now);
-        flash("dup", "ซ้ำ! " + serial, (res.warnings || [])[0] || "เคยผ่านสถานีนี้แล้ว · ไม่นับยอดซ้ำ"); beep(false);
-        LS.set(lastKey(), 0); renderGap();
-        return;
-      }
-      const warn = (res.warnings || []).join(" · ");
-      const rec = { serial, result: data.result, remark: data.remark, name: data.name, time: API.hm(), queued: !res.sent, warn };
-      LS.set(scanKey(), LS.get(scanKey(), []).concat(rec).slice(-500));
-      if (data.result === "OK") markPassed(serial, now);
-      renderScanFeed(); renderScanHero(data.result === "OK");
-      const okCount = LS.get(scanKey(), []).filter((r) => r.result === "OK").length;
-      const extra = `${S.station} วันนี้ ${okCount} ชิ้น` + (res.sent ? "" : " · เน็ตหลุด: เก็บในเครื่องแล้ว รอส่ง");
-      if (warn) { flash("warn", serial, warn, extra); beep(false); }
-      else { flash(data.result === "OK" ? "ok" : "ng", serial, data.result === "OK" ? "ผ่าน OK" : "NG · " + data.remark, extra); beep(data.result === "OK"); }
-      if (data.result === "NG") { S.scanRes = "OK"; $$("#scanForm .res").forEach((b) => b.classList.toggle("active", b.dataset.res === "OK")); $("#defectChips").hidden = true; }
-      $("#scanRemark").value = "";
-      refreshStatus();
-    } catch (e) {
-      LS.set(lastKey(), 0); renderGap();
-      flash("ng", "บันทึกไม่สำเร็จ", e.message); beep(false);
-    }
-    $("#scanInput").focus();
-  }
-
-  // camera scanning via BarcodeDetector (Chrome on Android tablets)
-  let camStream = null, camTimer = null;
-  async function startCam() {
-    if (!("BarcodeDetector" in window)) { toast("อุปกรณ์นี้ไม่รองรับการสแกนด้วยกล้อง ใช้เครื่องยิงบาร์โค้ดแทน", "warn"); return; }
-    try {
-      const det = new window.BarcodeDetector({ formats: ["qr_code", "code_128", "code_39", "data_matrix", "ean_13"] });
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      const v = $("#camVideo"); v.srcObject = camStream; v.hidden = false; await v.play();
-      let lastVal = "", lastAt = 0;
-      camTimer = setInterval(async () => {
-        try {
-          const codes = await det.detect(v);
-          if (codes.length) {
-            const val = codes[0].rawValue; const now = Date.now();
-            if (val !== lastVal || now - lastAt > SC.GAP_SEC * 1000) { lastVal = val; lastAt = now; doScan(val); }
-          }
-        } catch (e) { /* frame not ready */ }
-      }, 350);
-    } catch (e) { toast("เปิดกล้องไม่ได้: " + e.message, "ng"); stopCam(); }
-  }
-  function stopCam() {
-    clearInterval(camTimer); camTimer = null;
-    if (camStream) camStream.getTracks().forEach((t) => t.stop());
-    camStream = null; const v = $("#camVideo"); if (v) v.hidden = true;
-  }
-
 
   // ======================= main menu =======================
   function setView(v) {
     if (v === "report" && !requireUser(() => setView("report"), "report")) return;
-    S.view = v;
+    S.view = v; LS.set("piu.view", v);
+    if (v === "pack") setTimeout(() => $("#pkInput").focus(), 80);
     $$("#mainNav button").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
     $$("main > .view").forEach((sec) => sec.classList.remove("active"));
     if (v === "line") { (S.station ? $("#view-station") : $("#view-line")).classList.add("active"); }
-    else { stopCam(); $("#view-" + v).classList.add("active"); }
+    else { $("#view-" + v).classList.add("active"); }
     renderView();
     window.scrollTo({ top: 0 });
   }
   function renderView() {
     if (S.view === "plan") renderPlan();
+    else if (S.view === "pack") renderPack();
     else if (S.view === "ng") renderNg();
     else if (S.view === "andon") renderAndon();
     else if (S.view === "report") loadReport();
@@ -633,7 +529,7 @@
       root.innerHTML = `<div class="empty">ยังไม่ถึงเวลาทำงานของกะ · OEE จะเริ่มคำนวณเมื่อเริ่มกะ 08:00</div>`; return o;
     }
     const L = o.loss, tot = Math.max(o.planned, 1);
-    const seg = (cls, v, label) => v > 0.5 ? `<div class="tb-seg ${cls}" style="flex:${v.toFixed(1)}" title="${label} ${Math.round(v)} นาที">${v / tot > 0.06 ? `<span>${label} ${Math.round(v)} น.</span>` : ""}</div>` : "";
+    const seg = (cls, v, label) => v > 0.5 ? `<div class="tb-seg ${cls}" style="flex:${v.toFixed(1)}" title="${label} ${Math.round(v)} นาที">${v / tot > (root.classList.contains("compact") ? 0.16 : 0.06) ? `<span>${label} ${Math.round(v)} น.</span>` : ""}</div>` : "";
     root.innerHTML = `
       <div class="oee-main ${oeeCls(o.oee)}">
         <svg viewBox="0 0 200 200" class="oee-gauge">
@@ -682,7 +578,7 @@
       L.push(["รุ่น", S.model], ["วันที่", date], ["สร้างเมื่อ", API.ymd() + " " + API.hm()], ["ผู้ออกรายงาน", S.user ? S.user.name : "-"], [""]);
       L.push(["สรุป OEE"], ["OEE", pct(o.oee)], ["A เดินไลน์", pct(o.A), `เดิน ${Math.round(o.run || 0)} จาก ${Math.round(o.planned || 0)} นาที`],
         ["P ความเร็ว", pct(o.P), `${o.output || 0} ชิ้น x CT ${o.ct || "-"} วินาที`], ["Q คุณภาพ", pct(o.Q), `งานดี ${o.good || 0} จาก ${o.output || 0}`], ["เป้า OEE", (CFG.OEE_TARGET || 85) + "%"], [""]);
-      L.push(["แผน vs ผลผลิต"], ["แผน", p ? p.target : "-"], ["ผลิตได้", k.output || 0], ["ส่วนต่าง", p ? (k.output || 0) - p.target : "-"], ["เข้าไลน์", k.input || 0], ["NG", k.ng || 0], ["FPY", k.fpy == null ? "-" : k.fpy + "%"], ["หยุดไลน์ (นาที)", Math.round(o.down || 0)], [""]);
+      L.push(["แผน vs ผลผลิต"], ["แผน", p ? p.target : "-"], ["ผลิตได้", k.output || 0], ["ส่วนต่าง", p ? (k.output || 0) - p.target : "-"], ["แพ็ค (กล่อง)", k.scans != null ? k.scans : (k.output || 0)], ["NG", k.ng || 0], ["FPY", k.fpy == null ? "-" : k.fpy + "%"], ["หยุดไลน์ (นาที)", Math.round(o.down || 0)], [""]);
       L.push(["ผลผลิตรายชั่วโมง"], ["ชั่วโมง", "ชิ้น"]);
       Object.keys(r.hourly || {}).sort().forEach((h) => L.push([h + ":00", r.hourly[h]]));
       L.push([""], ["สรุปรายสถานี"], ["สถานี", "OK", "NG", "First Piece"]);
@@ -699,6 +595,142 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       toast("ดาวน์โหลดรายงานสิ้นกะแล้ว", "ok");
     } catch (e) { toast("สร้างรายงานไม่ได้: " + e.message, "ng"); }
+  }
+
+  // ======================= PACK SCAN (one scanner at the end of the line) =======================
+  // Every scan = one packed box at the last station, counted as Qty pieces.
+  const PK = { res: "OK" };
+  const lastSt = () => S.stations[S.stations.length - 1].code;
+  const packQty = () => Math.max(1, Number(LS.get("piu.packQty." + S.model, (CFG.PACK_QTY || {})[S.model] || 1)) || 1);
+  const packLogKey = () => "piu.pack." + S.model + "." + API.ymd();
+  const packPassedKey = () => "piu.passed." + S.model + "." + lastSt();
+  function packGapLeft() { return Math.max(0, SC.GAP_SEC * 1000 - (Date.now() - Number(LS.get("piu.scanLast.PACK", 0)))); }
+  function renderPackGap() {
+    const el = $("#pkGap"); if (!el) return;
+    const left = packGapLeft();
+    el.classList.toggle("busy", left > 0);
+    $("#pkGapFill").style.transform = `scaleX(${(left / (SC.GAP_SEC * 1000)).toFixed(3)})`;
+    $("#pkGapText").textContent = left > 0 ? `กันเบิ้ล · ยิงกล่องถัดไปได้ใน ${Math.ceil(left / 1000)} วินาที` : "พร้อมสแกน · Ready";
+    $("#pkInput").placeholder = left > 0 ? `รอ ${Math.ceil(left / 1000)} วินาที…` : "ยิงบาร์โค้ดกล่องที่แพ็คแล้ว";
+    clearTimeout(renderPackGap._t);
+    if (left > 0) renderPackGap._t = setTimeout(renderPackGap, 100);
+  }
+  function renderPack(bump) {
+    if (!$("#view-pack")) return;
+    $("#pkModels").innerHTML = S.models.map((m) => `<button class="${m.code === S.model ? "active" : ""}" data-model="${esc(m.code)}"><b>${esc(m.short || m.code)}</b><small>${esc(m.code)}</small></button>`).join("");
+    if (document.activeElement !== $("#pkQty")) $("#pkQty").value = packQty();
+    const c = planCalc();
+    const actual = c.actual || 0, target = c.plan ? c.plan.target : 0;
+    const pct = target ? Math.min(1, actual / target) : 0;
+    const C = 2 * Math.PI * 92;
+    $("#pkRing").style.strokeDasharray = `${(C * pct).toFixed(1)} ${C.toFixed(1)}`;
+    $("#pkRingWrap").className = "pk-ring " + (!c.plan ? "" : c.actual - c.should >= 0 ? "ok" : "warn");
+    const n = $("#pkActual");
+    if (Number(n.dataset.v || -1) !== actual) { countUp(n, actual, 0); if (bump) { n.classList.remove("bump"); void n.offsetWidth; n.classList.add("bump"); } }
+    $("#pkTarget").textContent = c.plan ? "/ " + target : "ยังไม่ตั้งแผน";
+    $("#pkPct").textContent = c.plan ? Math.round(pct * 100) + "% ของแผน" : "กด ตั้งแผน เพื่อใส่เป้า";
+    const gap = c.plan ? actual - c.should : null;
+    $("#pkShould").textContent = c.plan ? c.should : "–";
+    $("#pkGapNum").textContent = gap == null ? "–" : (gap > 0 ? "+" : "") + gap;
+    $("#pkGapNum").className = "pk-stat-val " + (gap == null ? "" : gap >= 0 ? "ok" : "ng");
+    $("#pkRate").textContent = c.plan ? c.rate.toFixed(1) : "–";
+    $("#pkEta").textContent = c.plan ? c.eta : "–";
+    renderOee($("#pkOee"), S.status, S.model, API.ymd());
+    // hourly
+    const hours = []; const from = c.plan ? c.sh : 8, to = c.plan ? (c.em > 0 ? c.eh : c.eh - 1) : 16;
+    for (let h = from; h <= to; h++) hours.push(String(h).padStart(2, "0"));
+    Object.keys(c.hourly || {}).forEach((h) => { if (!hours.includes(h)) hours.push(h); }); hours.sort();
+    const nowH = String(new Date().getHours()).padStart(2, "0");
+    const max = Math.max(c.perHour || 0, ...hours.map((h) => (c.hourly || {})[h] || 0), 1) * 1.15;
+    $("#pkHourly").innerHTML = hours.map((h) => {
+      const v = (c.hourly || {})[h] || 0, future = h > nowH, H = Number(h) * 60;
+      const brk = ((CFG.SHIFTS[0] || {}).breaks || []).reduce((t, [b0, b1]) => t + Math.max(0, Math.min(toMin(b1), H + 60) - Math.max(toMin(b0), H)), 0) >= 50;
+      const low = c.perHour && !future && !brk && h < nowH && v < c.perHour;
+      return `<div class="hbar ${future ? "future" : low ? "low" : ""} ${brk ? "brk" : ""} ${h === nowH ? "now" : ""}">${brk ? `<div class="brk-lbl">พักเที่ยง</div>` : ""}${c.perHour && !brk ? `<div class="tgt" style="bottom:${(100 * c.perHour / max).toFixed(1)}%"></div>` : ""}<div class="v">${future ? "" : v}</div><div class="bar" style="height:${(100 * v / max).toFixed(1)}%"></div><div class="h">${h}:00</div></div>`;
+    }).join("");
+    // last scans on this tablet
+    const log = LS.get(packLogKey(), []);
+    const qn = API.queue().filter((j) => j.kind === "trace" && j.data.mode === "PACK").length;
+    $("#pkQueued").hidden = !qn; $("#pkQueued").textContent = `เน็ตหลุด · เก็บในเครื่อง ${qn} รายการ รอส่ง`;
+    $("#pkCount").textContent = `${log.filter((r) => r.result === "OK").length} กล่อง`;
+    $("#pkFeed").innerHTML = log.length ? log.slice().reverse().slice(0, 12).map((r, i) =>
+      `<li class="${i === 0 ? "fresh" : ""}"><span class="t">${esc(r.time)}</span><div><div class="s">${esc(r.serial)}</div><div class="sub">${esc(r.name)} · ${r.qty} ชิ้น${r.remark ? " · " + esc(r.remark) : ""}</div></div><span class="badge ${r.queued ? "q" : r.result === "NG" ? "ng" : "ok"}">${r.queued ? "รอส่ง" : esc(r.result)}</span></li>`).join("")
+      : `<li class="empty">ยังไม่มีการสแกนวันนี้ · ยิงบาร์โค้ดกล่องแรกได้เลย</li>`;
+    $("#pkShiftEnd").hidden = !shiftReportDue();
+    renderPackGap();
+  }
+  async function doPackScan(raw) {
+    const serial = String(raw || "").replace(/[\x00-\x1f\x7f]/g, "").trim().toUpperCase();
+    $("#pkInput").value = "";
+    if (!serial) return;
+    if (!requireUser()) return;
+    if (serial.length < SC.MIN_LEN) { flash("warn", serial, `โค้ดสั้นเกินไป (${serial.length} ตัว) · ยิงบาร์โค้ดใหญ่ของกล่อง`); beep(false); return; }
+    const left = packGapLeft();
+    if (left > 0) { flash("wait", "รออีก " + Math.ceil(left / 1000) + " วินาที", `กันเบิ้ล ${SC.GAP_SEC} วินาที · ไม่บันทึก ${serial}`); beep(false); return; }
+    const remark = PK.res === "NG" ? ($("#pkDefect").value || "").trim() : "";
+    if (PK.res === "NG" && !remark) { toast("เลือกอาการ NG ก่อน", "warn"); return; }
+    const before = LS.get(packPassedKey(), {})[serial];
+    if (SC.BLOCK_REPEAT && PK.res === "OK" && before) { flash("dup", "ซ้ำ! " + serial, `สแกนไปแล้วเมื่อ ${before} · ไม่นับยอดซ้ำ`); beep(false); return; }
+    const qty = packQty();
+    LS.set("piu.scanLast.PACK", Date.now()); renderPackGap();
+    const data = { serial, model: S.model, station: lastSt(), result: PK.res, remark, qty, mode: "PACK", empId: S.user.empId, name: S.user.name, shift: S.shift };
+    try {
+      const res = await API.submit("trace", data);
+      const when = API.ymd() + " " + API.hm();
+      if (res.duplicate) {
+        const m = LS.get(packPassedKey(), {}); m[serial] = when; LS.set(packPassedKey(), m);
+        LS.set("piu.scanLast.PACK", 0);
+        flash("dup", "ซ้ำ! " + serial, (res.warnings || [])[0] || "สแกนไปแล้ว · ไม่นับยอดซ้ำ"); beep(false); renderPack(); return;
+      }
+      if (PK.res === "OK") { const m = LS.get(packPassedKey(), {}); m[serial] = when; const k = Object.keys(m); if (k.length > 5000) delete m[k[0]]; LS.set(packPassedKey(), m); }
+      LS.set(packLogKey(), LS.get(packLogKey(), []).concat({ serial, result: PK.res, remark, qty, name: S.user.name, time: API.hm(), queued: !res.sent }).slice(-1000));
+      await refreshStatus();
+      const actual = (S.status && S.status.kpi && S.status.kpi.output) || 0;
+      const p = S.status && S.status.plan;
+      const extra = `ยอดวันนี้ ${actual}${p ? " / " + p.target : ""} ชิ้น` + (res.sent ? "" : " · เน็ตหลุด: เก็บในเครื่องแล้ว");
+      if (PK.res === "OK") { flash("ok", serial, `+${qty} ชิ้น · แพ็คเสร็จ`, extra); beep(true); }
+      else { flash("ng", serial, "NG · " + remark, extra); beep(false); PK.res = "OK"; renderPackRes(); }
+      renderPack(true);
+    } catch (e) {
+      LS.set("piu.scanLast.PACK", 0); renderPackGap();
+      flash("ng", "บันทึกไม่สำเร็จ", e.message); beep(false);
+    }
+    $("#pkInput").focus();
+  }
+  function renderPackRes() {
+    $$("#pkRes button").forEach((b) => b.classList.toggle("active", b.dataset.res === PK.res));
+    $("#pkDefectRow").hidden = PK.res !== "NG";
+    if (PK.res === "NG") $("#pkDefect").innerHTML = `<option value="">เลือกอาการ NG…</option>` + defectList().map((d) => `<option>${esc(d)}</option>`).join("");
+  }
+  function bindPack() {
+    $("#pkForm").addEventListener("submit", (e) => { e.preventDefault(); doPackScan($("#pkInput").value); });
+    $("#pkModels").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-model]"); if (!b) return;
+      S.model = b.dataset.model; LS.set("piu.model", S.model); renderModels(); S.status = null; refreshStatus().then(() => renderPack());
+      $("#pkInput").focus();
+    });
+    $("#pkQty").addEventListener("change", () => { const v = Math.max(1, Math.min(999, Math.floor(Number($("#pkQty").value) || 1))); LS.set("piu.packQty." + S.model, v); $("#pkQty").value = v; toast(`${S.model}: 1 สแกน = ${v} ชิ้น`, "ok"); $("#pkInput").focus(); });
+    $("#pkRes").addEventListener("click", (e) => { const b = e.target.closest("[data-res]"); if (!b) return; PK.res = b.dataset.res; renderPackRes(); if (PK.res === "OK") $("#pkInput").focus(); });
+    $("#pkDefect").addEventListener("change", () => $("#pkInput").focus());
+    $("#pkPlan").onclick = openPlan;
+    $("#pkReport").onclick = () => exportShiftReport(API.ymd());
+    $("#pkShiftEndBtn").onclick = () => exportShiftReport(API.ymd());
+    $("#pkFull").onclick = () => {
+      const on = !document.body.classList.contains("kiosk");
+      document.body.classList.toggle("kiosk", on);
+      try { if (on && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen(); else if (!on && document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* ignore */ }
+      $("#pkFull").textContent = on ? "ออกจากเต็มจอ" : "⛶ เต็มจอ";
+      $("#pkInput").focus();
+    };
+    document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && document.body.classList.contains("kiosk")) { document.body.classList.remove("kiosk"); $("#pkFull").textContent = "⛶ เต็มจอ"; } });
+    // the scanner types like a keyboard: send keys to the pack box whenever nothing else has focus
+    document.addEventListener("keydown", (e) => {
+      if (S.view !== "pack" || $("dialog[open]") || e.ctrlKey || e.altKey || e.metaKey) return;
+      const a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+      if (e.key.length === 1 || e.key === "Enter") $("#pkInput").focus();
+    }, true);
+    renderPackRes();
   }
 
   // ---------- PLAN ----------
@@ -864,7 +896,7 @@
     $("#repSub").textContent = S.model + " · " + date + (r.fromCache ? " · (ข้อมูลในเครื่อง)" : "");
     renderOee($("#repOee"), r, S.model, date);
     const dtMin = (r.downtime && r.downtime.minutes) || 0;
-    $("#repKpis").innerHTML = [["เข้าไลน์", k.input || 0, ""], ["ผลิตเสร็จ", k.output || 0, "ok"], ["NG", k.ng || 0, "ng"], ["FPY", k.fpy == null ? "–" : k.fpy + "%", ""], ["หยุดไลน์ (นาที)", dtMin, dtMin ? "ng" : ""], ["OEE", (() => { const o = oeeCalc(r, S.model, date); return o && o.oee != null ? pctTxt(o.oee) + "%" : "–"; })(), oeeCls((oeeCalc(r, S.model, date) || {}).oee)]]
+    $("#repKpis").innerHTML = [["แพ็ค (กล่อง)", k.scans != null ? k.scans : (k.output || 0), ""], ["ผลิตเสร็จ (ชิ้น)", k.output || 0, "ok"], ["NG", k.ng || 0, "ng"], ["FPY", k.fpy == null ? "–" : k.fpy + "%", ""], ["หยุดไลน์ (นาที)", dtMin, dtMin ? "ng" : ""], ["OEE", (() => { const o = oeeCalc(r, S.model, date); return o && o.oee != null ? pctTxt(o.oee) + "%" : "–"; })(), oeeCls((oeeCalc(r, S.model, date) || {}).oee)]]
       .map(([l, v, c]) => `<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-val ${c}">${v}</div></div>`).join("");
     $("#repTable").innerHTML = `<tr><th>สถานี</th><th>ชื่อ</th><th>OK</th><th>NG</th><th>First Piece</th><th>หยุดไลน์</th></tr>` + S.stations.map((s) => {
       const x = r.stations[s.code] || {}; const dt = ((r.downtime && r.downtime.list) || []).filter((d) => d.station === s.code).reduce((t, d) => t + (d.minutes || 0), 0);
@@ -1199,14 +1231,6 @@
     bindList("daily"); bindList("fp");
     $("#dailySubmit").onclick = () => submitList("daily");
     $("#fpSubmit").onclick = () => submitList("fp");
-    $("#scanForm").addEventListener("submit", (e) => { e.preventDefault(); doScan($("#scanInput").value); });
-    $$("#scanForm .res").forEach((b) => (b.onclick = () => {
-      S.scanRes = b.dataset.res; $$("#scanForm .res").forEach((x) => x.classList.toggle("active", x === b));
-      const ng = S.scanRes === "NG"; $("#defectChips").hidden = !ng;
-      if (ng) $("#defectChips").innerHTML = defectList().map((d) => `<button type="button">${esc(d)}</button>`).join("");
-      else $("#scanRemark").value = "";
-      $("#scanInput").focus();
-    }));
     $("#mainNav").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (!b) return; if (b.dataset.view === "line" && S.view === "line" && S.station) closeStation(); else setView(b.dataset.view); });
     $("#andonBtn").onclick = () => andonTap(S.station);
     $("#andonStrip").addEventListener("click", (e) => { const b = e.target.closest("[data-andon-st]"); if (b) setView("andon"); });
@@ -1232,8 +1256,6 @@
     $("#docSearch").addEventListener("input", renderDocs);
     $("#docTypes").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (!b) return; S.docType = b.dataset.t; renderDocs(); });
     $("#docLang").addEventListener("click", (e) => { const b = e.target.closest("[data-l]"); if (!b) return; S.docLang = b.dataset.l; $$("#docLang button").forEach((x) => x.classList.toggle("active", x === b)); renderDocs(); });
-    $("#defectChips").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $$("#defectChips button").forEach((x) => x.classList.toggle("sel", x === b)); $("#scanRemark").value = b.textContent; $("#scanInput").focus(); });
-    $("#camBtn").onclick = () => (camStream ? stopCam() : startCam());
     $("#traceForm").addEventListener("submit", (e) => { e.preventDefault(); doTrace($("#traceInput").value); });
     $("#refreshBtn").onclick = refreshStatus;
     $("#userPill").onclick = () => (S.user ? openSettings() : openLogin());
@@ -1290,13 +1312,7 @@
     window.addEventListener("online", () => { renderNet(); API.flush().then(refreshStatus); });
     window.addEventListener("offline", renderNet);
     API.onQueue((n) => { $("#queueCount").textContent = n; $("#queuePill").classList.toggle("has-queue", n > 0); });
-    // handheld scanner = keyboard: if nothing is focused on the scan tab, send the keys to the scan box
-    document.addEventListener("keydown", (e) => {
-      if (S.view !== "line" || !S.station || S.tab !== "scan" || $("dialog[open]") || e.ctrlKey || e.altKey || e.metaKey) return;
-      const a = document.activeElement;
-      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
-      if (e.key.length === 1 || e.key === "Enter") $("#scanInput").focus();
-    }, true);
+    bindPack();
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.station && S.view === "line" && !$("dialog[open]")) closeStation(); });
   }
 
@@ -1311,6 +1327,7 @@
     await refreshStatus();
     const h = decodeURIComponent(location.hash.slice(1));
     if (h.includes("/")) { const [m, st] = h.split("/"); if (S.models.some((x) => x.code === m)) { S.model = m; renderModels(); } if (S.stations.some((x) => x.code === st)) openStation(st); }
+    if (!h.includes("/") && LS.get("piu.view", "") === "pack") setView("pack");
     setInterval(() => API.flush(), CFG.FLUSH_INTERVAL_SEC * 1000);
     setInterval(() => { if (!document.hidden) refreshStatus(); }, 30000);
     API.flush();

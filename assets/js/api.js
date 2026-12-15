@@ -101,7 +101,7 @@
   function permError(u, kind, d) {
     if (!u) return "ผู้ใช้ " + (d.empId || "") + " ไม่มีสิทธิ์บันทึก";
     if (!can(u, kind)) return `${u.name} (${ROLE_TH[normRole(u.role)]}) ไม่มีสิทธิ์ทำรายการนี้ ต้องเป็น ${PERM[kind].map((r) => ROLE_TH[r]).join(" / ")}`;
-    if (kind === "trace" && !canStation(u, d.station)) return `${u.name} ยังไม่ผ่านการอบรมสถานี ${d.station} (ดูคอลัมน์ Stations ในชีต Users)`;
+    if (kind === "trace" && d.mode !== "PACK" && !canStation(u, d.station)) return `${u.name} ยังไม่ผ่านการอบรมสถานี ${d.station} (ดูคอลัมน์ Stations ในชีต Users)`;
     return "";
   }
 
@@ -134,8 +134,8 @@
     },
     exportRows(date, model) {
       const rows = this.db().trace.filter((r) => r.date === date && (!model || r.model === model))
-        .map((r) => [r.date, r.time, r.shift || "", r.serial, r.model, r.station, r.result, r.empId, r.name, r.remark || "", ""]);
-      return { ok: true, header: ["Date", "Time", "Shift", "Serial", "Model", "Station", "Result", "EmpID", "Name", "Remark", "Warning"], rows };
+        .map((r) => [r.date, r.time, r.shift || "", r.serial, r.model, r.station, r.result, r.empId, r.name, r.remark || "", "", r.qty || 1]);
+      return { ok: true, header: ["Date", "Time", "Shift", "Serial", "Model", "Station", "Result", "EmpID", "Name", "Remark", "Warning", "Qty"], rows };
     },
     users() { return { ok: true, users: window.PIU_DEMO.users.map((u) => Object.assign({ active: true }, normUser(u))) }; },
     submit(job) {
@@ -161,7 +161,7 @@
         const blockRepeat = !CFG.SCAN || CFG.SCAN.BLOCK_REPEAT !== false;
         const passed = prev.find((r) => r.station === d.station && r.result === "OK");
         if (blockRepeat && d.result === "OK" && passed) return { ok: true, duplicate: true, warnings: ["Serial นี้ผ่าน " + d.station + " แล้วเมื่อ " + passed.date + " " + passed.time + " ไม่นับซ้ำ"] };
-        res.warnings = sequenceWarnings(prev, d.station, d.model);
+        res.warnings = d.mode === "PACK" ? [] : sequenceWarnings(prev, d.station, d.model);
         db.trace.push(Object.assign({}, base, d, { serial }));
       } else if (job.kind === "daily") {
         db.daily.push(Object.assign({}, base, d));
@@ -226,10 +226,10 @@
       if (r.date === date) { dmin += it.minutes; dlist.push(it); }
     });
     const first = CFG.STATIONS[0].code, last = CFG.STATIONS[CFG.STATIONS.length - 1].code;
-    const input = new Set(), out = new Set(), ngSerials = new Set(), hourly = {}, ngList = [];
+    const input = new Set(), out = new Map(), ngSerials = new Set(), hourly = {}, ngList = [];
     tr.forEach((r) => {
       if (r.station === first) input.add(r.serial);
-      if (r.station === last && r.result === "OK" && !out.has(r.serial)) { out.add(r.serial); const h = r.time.slice(0, 2); hourly[h] = (hourly[h] || 0) + 1; }
+      if (r.station === last && r.result === "OK" && !out.has(r.serial)) { const q = Math.max(1, Number(r.qty) || 1); out.set(r.serial, q); const h = r.time.slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
       if (r.result === "NG") { ngSerials.add(r.serial); ngList.push({ time: r.time, serial: r.serial, station: r.station, remark: r.remark, name: r.name }); }
     });
     const repairs = {}, defects = {};
@@ -243,7 +243,7 @@
     const feed = tr.slice(-40).reverse().map((r) => ({ time: r.time, serial: r.serial, station: r.station, result: r.result, name: r.name, remark: r.remark }));
     const res = {
       date, stations, daily, feed, andon, hourly, plan, ngList: ngList.reverse(), defects, downtime: { minutes: dmin, list: dlist },
-      kpi: { input: input.size, output: out.size, good: [...out].filter((s) => !ngSerials.has(s)).length, ng: ngList.length, fpy: out.size ? Math.round(100 * [...out].filter((s) => !ngSerials.has(s)).length / out.size) : null }
+      kpi: (() => { let pcs = 0, good = 0; out.forEach((q, sn) => { pcs += q; if (!ngSerials.has(sn)) good += q; }); return { input: input.size, output: pcs, scans: out.size, good, ng: ngList.length, fpy: pcs ? Math.round(100 * good / pcs) : null }; })()
     };
     if (full) res.fpNg = fpNg;
     return res;
