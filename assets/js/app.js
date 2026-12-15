@@ -496,7 +496,7 @@
     const run = Math.max(0, planned - down);
     const k = st.kpi || {}; const output = k.output || 0;
     const good = k.good != null ? k.good : Math.round(output * (k.fpy == null ? 100 : k.fpy) / 100);
-    const ct = (CFG.IDEAL_CT_SEC || {})[model] || 0;
+    const ct = modelObj(model).ct || (CFG.IDEAL_CT_SEC || {})[model] || 0; // Master sheet (Type MODEL, column CT) wins
     const ideal = ct * output / 60, idealGood = ct * good / 60;
     const A = planned > 0 ? run / planned : null;
     const P = run > 0 && ct ? ideal / run : null;
@@ -601,7 +601,8 @@
   // Every scan = one packed box at the last station, counted as Qty pieces.
   const PK = { res: "OK" };
   const lastSt = () => S.stations[S.stations.length - 1].code;
-  const packQty = () => Math.max(1, Number(LS.get("piu.packQty." + S.model, (CFG.PACK_QTY || {})[S.model] || 1)) || 1);
+  // pieces per scan: Master sheet (Type MODEL, column PackQty) wins, then this tablet's setting, then config.js
+  const packQty = () => Math.max(1, Number(modelObj(S.model).packQty || LS.get("piu.packQty." + S.model, (CFG.PACK_QTY || {})[S.model] || 1)) || 1);
   const packLogKey = () => "piu.pack." + S.model + "." + API.ymd();
   const packPassedKey = () => "piu.passed." + S.model + "." + lastSt();
   function packGapLeft() { return Math.max(0, SC.GAP_SEC * 1000 - (Date.now() - Number(LS.get("piu.scanLast.PACK", 0)))); }
@@ -619,6 +620,8 @@
     if (!$("#view-pack")) return;
     $("#pkModels").innerHTML = S.models.map((m) => `<button class="${m.code === S.model ? "active" : ""}" data-model="${esc(m.code)}"><b>${esc(m.short || m.code)}</b><small>${esc(m.code)}</small></button>`).join("");
     if (document.activeElement !== $("#pkQty")) $("#pkQty").value = packQty();
+    const fromSheet = !!modelObj(S.model).packQty;
+    $("#pkQty").disabled = fromSheet; $("#pkQty").title = fromSheet ? "ตั้งจากชีต Master (คอลัมน์ PackQty) แก้ที่ชีต" : "ตั้งเฉพาะเครื่องนี้ · ตั้งให้ทุกเครื่องได้ที่ชีต Master คอลัมน์ PackQty";
     const c = planCalc();
     const actual = c.actual || 0, target = c.plan ? c.plan.target : 0;
     const pct = target ? Math.min(1, actual / target) : 0;
@@ -1198,7 +1201,7 @@
   // ======================= bootstrap =======================
   function applyMaster() {
     const mRows = S.master.filter((m) => m.type === "MODEL" && String(m.active || "Y").toUpperCase() !== "N");
-    if (mRows.length) S.models = mRows.map((m) => ({ code: m.model, short: m.item || m.model, desc: m.criteria || "", docNo: m.note || "" }));
+    if (mRows.length) S.models = mRows.map((m) => ({ code: m.model, short: m.item || m.model, desc: m.criteria || "", docNo: m.note || "", ct: Number(m.ct) || 0, packQty: Number(m.packQty) || 0 }));
     if (!S.models.some((m) => m.code === S.model)) S.model = S.models[0].code;
   }
   async function loadBootstrap() {

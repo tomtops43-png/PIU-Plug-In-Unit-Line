@@ -17,7 +17,7 @@
 var TZ = 'Asia/Bangkok';
 
 var SHEETS = {
-  Master:       ['Type', 'Model', 'Station', 'Step', 'Item', 'Criteria', 'InputType', 'Min', 'Max', 'Unit', 'Note', 'Active'],
+  Master:       ['Type', 'Model', 'Station', 'Step', 'Item', 'Criteria', 'InputType', 'Min', 'Max', 'Unit', 'Note', 'Active', 'CT', 'PackQty'],
   DocIndex:     ['Model', 'Station', 'Lang', 'DocType', 'DocNo', 'Rev', 'Url', 'UpdatedAt', 'Active'],
   Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate', 'PinHash'],
   DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
@@ -87,7 +87,8 @@ function bootstrap_() {
     .map(function (r) {
       return { type: String(r.Type).toUpperCase(), model: str_(r.Model) || '*', station: str_(r.Station) || '*', step: str_(r.Step),
                item: str_(r.Item), criteria: str_(r.Criteria), inputType: (str_(r.InputType) || 'OKNG').toUpperCase(),
-               min: r.Min === '' ? '' : Number(r.Min), max: r.Max === '' ? '' : Number(r.Max), unit: str_(r.Unit), note: str_(r.Note), active: str_(r.Active) };
+               min: r.Min === '' ? '' : Number(r.Min), max: r.Max === '' ? '' : Number(r.Max), unit: str_(r.Unit), note: str_(r.Note), active: str_(r.Active),
+               ct: Number(r.CT) > 0 ? Number(r.CT) : '', packQty: Number(r.PackQty) >= 1 ? Math.floor(Number(r.PackQty)) : '' };
     });
   var docs = rows_('DocIndex').map(function (r) {
     return { model: str_(r.Model) || '*', station: str_(r.Station) || '*', lang: str_(r.Lang).toUpperCase(), docType: str_(r.DocType) || 'OWS',
