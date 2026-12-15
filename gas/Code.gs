@@ -22,7 +22,7 @@ var SHEETS = {
   Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate', 'PinHash'],
   DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
   FirstPiece:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'Station', 'Serial', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Min', 'Max', 'Unit', 'Result', 'Remark', 'Overall', 'ClientId'],
-  Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId'],
+  Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId', 'Qty'],
   NGLog:        ['Timestamp', 'Date', 'Time', 'Serial', 'Model', 'Station', 'Defect', 'Cause', 'Action', 'Result', 'EmpID', 'Name', 'ClientId'],
   Downtime:     ['Id', 'Date', 'Start', 'End', 'Minutes', 'Model', 'Station', 'Category', 'Detail', 'OpenedBy', 'ClosedBy', 'Status', 'ClientId'],
   Plan:         ['Timestamp', 'Date', 'Shift', 'Model', 'Target', 'PerHour', 'Start', 'End', 'EmpID', 'Name', 'ClientId']
@@ -212,7 +212,7 @@ function status_(model, date, full) {
   tr.forEach(function (r) {
     var s = str_(r.Serial);
     if (str_(r.Station) === first) input[s] = 1;
-    if (str_(r.Station) === last && str_(r.Result) === 'OK' && !out[s]) { out[s] = 1; var h = fmtTime_(r.Time).slice(0, 2); hourly[h] = (hourly[h] || 0) + 1; }
+    if (str_(r.Station) === last && str_(r.Result) === 'OK' && !out[s]) { var q = qtyOf_(r.Qty); out[s] = q; var h = fmtTime_(r.Time).slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
     if (str_(r.Result) === 'NG') { ngSerials[s] = 1; ngCount++; ngList.push({ time: fmtTime_(r.Time), serial: s, station: str_(r.Station), remark: str_(r.Remark), name: str_(r.Name) }); }
   });
   var repairs = {};
@@ -229,14 +229,15 @@ function status_(model, date, full) {
   rows_('Plan').forEach(function (r) { if (fmtDate_(r.Date) === today && str_(r.Model) === model) plan = { shift: str_(r.Shift), target: Number(r.Target) || 0, perHour: Number(r.PerHour) || 0, start: fmtTime_(r.Start), end: fmtTime_(r.End), by: str_(r.Name) }; });
 
   var outKeys = Object.keys(out);
-  var good = outKeys.filter(function (s) { return !ngSerials[s]; }).length;
+  var outPcs = outKeys.reduce(function (t, s) { return t + out[s]; }, 0);
+  var good = outKeys.filter(function (s) { return !ngSerials[s]; }).reduce(function (t, s) { return t + out[s]; }, 0);
   var feed = tr.slice(-40).reverse().map(function (r) {
     return { time: fmtTime_(r.Time), serial: str_(r.Serial), station: str_(r.Station), result: str_(r.Result), name: str_(r.Name), remark: str_(r.Remark) };
   });
   var res = {
     ok: true, date: today, stations: stations, daily: daily, feed: feed, andon: andon, hourly: hourly, plan: plan,
     ngList: ngList.reverse(), defects: defects, downtime: { minutes: downtimeMin, list: downtimeList },
-    kpi: { input: Object.keys(input).length, output: outKeys.length, good: good, ng: ngCount, fpy: outKeys.length ? Math.round(100 * good / outKeys.length) : null }
+    kpi: { input: Object.keys(input).length, output: outPcs, scans: outKeys.length, good: good, ng: ngCount, fpy: outPcs ? Math.round(100 * good / outPcs) : null }
   };
   if (full) res.fpNg = fpRows;
   return res;
@@ -244,9 +245,9 @@ function status_(model, date, full) {
 
 function exportRows_(date, model) {
   var rows = rows_('Traceability').filter(function (r) { return fmtDate_(r.Date) === date && (!model || str_(r.Model) === model); }).map(function (r) {
-    return [fmtDate_(r.Date), fmtTime_(r.Time), str_(r.Shift), str_(r.Serial), str_(r.Model), str_(r.Station), str_(r.Result), str_(r.EmpID), str_(r.Name), str_(r.Remark), str_(r.Warning)];
+    return [fmtDate_(r.Date), fmtTime_(r.Time), str_(r.Shift), str_(r.Serial), str_(r.Model), str_(r.Station), str_(r.Result), str_(r.EmpID), str_(r.Name), str_(r.Remark), str_(r.Warning), qtyOf_(r.Qty)];
   });
-  return { ok: true, header: ['Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning'], rows: rows };
+  return { ok: true, header: ['Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'Qty'], rows: rows };
 }
 
 function trace_(serial) {
@@ -279,16 +280,18 @@ function saveTrace_(body) {
   if (passed && d.result === 'OK') return { ok: true, duplicate: true, warnings: ['Serial นี้ผ่าน ' + d.station + ' แล้วเมื่อ ' + fmtDate_(passed.Date) + ' ' + fmtTime_(passed.Time) + ' ไม่นับซ้ำ'] };
   if (passed) warnings.push('Serial นี้เคยผ่าน ' + d.station + ' แล้ว');
   var idx = STATIONS.indexOf(d.station);
-  if (idx > 0) {
+  if (idx > 0 && d.mode !== 'PACK') { // pack scan: only one scanner at the end of the line
     var need = STATIONS[idx - 1];
     if (!prev.some(function (r) { return str_(r.Station) === need && str_(r.Result) === 'OK'; })) warnings.push('ยังไม่พบบันทึกผ่าน ' + need);
   }
   if (prev.length && str_(prev[0].Model) && str_(prev[0].Model) !== d.model) warnings.push('รุ่นไม่ตรงกับที่เคยบันทึก (' + str_(prev[0].Model) + ')');
 
   var t = when_(body.createdAt);
-  append_('Traceability', [[t.iso, t.date, t.time, str_(d.shift), serial, d.model, d.station, d.result, user.empId, user.name, str_(d.remark), warnings.join(' | '), body.clientId]]);
+  append_('Traceability', [[t.iso, t.date, t.time, str_(d.shift), serial, d.model, d.station, d.result, user.empId, user.name, str_(d.remark), warnings.join(' | '), body.clientId, qtyOf_(d.qty)]]);
   return { ok: true, warnings: warnings };
 }
+
+function qtyOf_(v) { var n = Math.floor(Number(v)); return n >= 1 && n <= 999 ? n : 1; }
 
 function saveDaily_(body) {
   var d = body.data || {};
@@ -469,7 +472,7 @@ function checkPermission_(kind, data, body) {
   var allowed = PERM[kind] || ['ADMIN'];
   if (allowed.indexOf(u.role) < 0)
     throw new Error(u.name + ' (' + ROLE_TH[u.role] + ') ไม่มีสิทธิ์ทำรายการนี้ ต้องเป็น ' + allowed.map(function (r) { return ROLE_TH[r]; }).join(' / '));
-  if (kind === 'trace' && !canStation_(u, String(data.station || '')))
+  if (kind === 'trace' && data.mode !== 'PACK' && !canStation_(u, String(data.station || '')))
     throw new Error(u.name + ' ยังไม่ผ่านการอบรมสถานี ' + data.station + ' (ดูคอลัมน์ Stations ในชีต Users)');
   return u;
 }
