@@ -160,7 +160,7 @@
         const prev = db.trace.filter((r) => r.serial === serial);
         const blockRepeat = !CFG.SCAN || CFG.SCAN.BLOCK_REPEAT !== false;
         const passed = prev.find((r) => r.station === d.station && r.result === "OK");
-        if (blockRepeat && d.result === "OK" && passed) return { ok: true, duplicate: true, warnings: ["Serial นี้ผ่าน " + d.station + " แล้วเมื่อ " + passed.date + " " + passed.time + " ไม่นับซ้ำ"] };
+        if (blockRepeat && d.result === "OK" && passed && d.mode !== "PACK") return { ok: true, duplicate: true, warnings: ["Serial นี้ผ่าน " + d.station + " แล้วเมื่อ " + passed.date + " " + passed.time + " ไม่นับซ้ำ"] };
         res.warnings = d.mode === "PACK" ? [] : sequenceWarnings(prev, d.station, d.model);
         db.trace.push(Object.assign({}, base, d, { serial }));
       } else if (job.kind === "daily") {
@@ -226,10 +226,13 @@
       if (r.date === date) { dmin += it.minutes; dlist.push(it); }
     });
     const first = CFG.STATIONS[0].code, last = CFG.STATIONS[CFG.STATIONS.length - 1].code;
-    const input = new Set(), out = new Map(), ngSerials = new Set(), hourly = {}, ngList = [];
+    let outPcs = 0, ngPcs = 0, scans = 0;
+    const input = new Set(), ngSerials = new Set(), hourly = {}, ngList = [];
     tr.forEach((r) => {
       if (r.station === first) input.add(r.serial);
-      if (r.station === last && r.result === "OK" && !out.has(r.serial)) { const q = Math.max(1, Number(r.qty) || 1); out.set(r.serial, q); const h = r.time.slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
+      const q = Math.max(1, Number(r.qty) || 1);
+      if (r.station === last && r.result === "OK") { outPcs += q; scans++; const h = r.time.slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
+      if (r.station === last && r.result === "NG") ngPcs += q;
       if (r.result === "NG") { ngSerials.add(r.serial); ngList.push({ time: r.time, serial: r.serial, station: r.station, remark: r.remark, name: r.name }); }
     });
     const repairs = {}, defects = {};
@@ -243,7 +246,7 @@
     const feed = tr.slice(-40).reverse().map((r) => ({ time: r.time, serial: r.serial, station: r.station, result: r.result, name: r.name, remark: r.remark }));
     const res = {
       date, stations, daily, feed, andon, hourly, plan, ngList: ngList.reverse(), defects, downtime: { minutes: dmin, list: dlist },
-      kpi: (() => { let pcs = 0, good = 0; out.forEach((q, sn) => { pcs += q; if (!ngSerials.has(sn)) good += q; }); return { input: input.size, output: pcs, scans: out.size, good, ng: ngList.length, fpy: pcs ? Math.round(100 * good / pcs) : null }; })()
+      kpi: { input: input.size, output: outPcs, scans, good: outPcs, ngPcs, ng: ngList.length, fpy: outPcs + ngPcs ? Math.round(100 * outPcs / (outPcs + ngPcs)) : null }
     };
     if (full) res.fpNg = fpNg;
     return res;
