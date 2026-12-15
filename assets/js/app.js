@@ -494,8 +494,10 @@
     stops.forEach(([a, b]) => { const l = merged[merged.length - 1]; if (l && a <= l[1]) l[1] = Math.max(l[1], b); else merged.push([a, b]); });
     const down = merged.reduce((t, [a, b]) => t + overlap(clipped, a, b), 0);
     const run = Math.max(0, planned - down);
-    const k = st.kpi || {}; const output = k.output || 0;
-    const good = k.good != null ? k.good : Math.round(output * (k.fpy == null ? 100 : k.fpy) / 100);
+    const k = st.kpi || {};
+    // pack scan: total = OK pieces + NG pieces, good = OK pieces
+    const output = k.ngPcs != null ? (k.output || 0) + k.ngPcs : (k.output || 0);
+    const good = k.ngPcs != null ? (k.output || 0) : k.good != null ? k.good : Math.round(output * (k.fpy == null ? 100 : k.fpy) / 100);
     const ct = modelObj(model).ct || (CFG.IDEAL_CT_SEC || {})[model] || 0; // Master sheet (Type MODEL, column CT) wins
     const ideal = ct * output / 60, idealGood = ct * good / 60;
     const A = planned > 0 ? run / planned : null;
@@ -657,7 +659,7 @@
     $("#pkQueued").hidden = !qn; $("#pkQueued").textContent = `เน็ตหลุด · เก็บในเครื่อง ${qn} รายการ รอส่ง`;
     $("#pkCount").textContent = `${log.filter((r) => r.result === "OK").length} กล่อง`;
     $("#pkFeed").innerHTML = log.length ? log.slice().reverse().slice(0, 12).map((r, i) =>
-      `<li class="${i === 0 ? "fresh" : ""}"><span class="t">${esc(r.time)}</span><div><div class="s">${esc(r.serial)}</div><div class="sub">${esc(r.name)} · ${r.qty} ชิ้น${r.remark ? " · " + esc(r.remark) : ""}</div></div><span class="badge ${r.queued ? "q" : r.result === "NG" ? "ng" : "ok"}">${r.queued ? "รอส่ง" : esc(r.result)}</span></li>`).join("")
+      `<li class="${i === 0 ? "fresh" : ""}"><span class="t">${esc(r.time)}</span><div><div class="s">${esc(r.serial)}</div><div class="sub">${r.model ? esc(r.model) + " · " : ""}${esc(r.name)} · ${r.qty} ชิ้น${r.remark ? " · " + esc(r.remark) : ""}</div></div><span class="badge ${r.queued ? "q" : r.result === "NG" ? "ng" : "ok"}">${r.queued ? "รอส่ง" : esc(r.result)}</span></li>`).join("")
       : `<li class="empty">ยังไม่มีการสแกนวันนี้ · ยิงบาร์โค้ดกล่องแรกได้เลย</li>`;
     $("#pkShiftEnd").hidden = !shiftReportDue();
     renderPackGap();
@@ -672,8 +674,13 @@
     if (left > 0) { flash("wait", "รออีก " + Math.ceil(left / 1000) + " วินาที", `กันเบิ้ล ${SC.GAP_SEC} วินาที · ไม่บันทึก ${serial}`); beep(false); return; }
     const remark = PK.res === "NG" ? ($("#pkDefect").value || "").trim() : "";
     if (PK.res === "NG" && !remark) { toast("เลือกอาการ NG ก่อน", "warn"); return; }
-    const before = LS.get(packPassedKey(), {})[serial];
-    if (SC.BLOCK_REPEAT && PK.res === "OK" && before) { flash("dup", "ซ้ำ! " + serial, `สแกนไปแล้วเมื่อ ${before} · ไม่นับยอดซ้ำ`); beep(false); return; }
+    // one barcode per model: the scan picks the model by itself (Master sheet, column Barcode)
+    const known = S.models.filter((m) => (m.barcodes || []).length);
+    const hit = known.find((m) => m.barcodes.includes(serial));
+    if (known.length && !hit) { flash("ng", serial, "ไม่รู้จักบาร์โค้ดนี้ · ไม่บันทึก", "เพิ่มในชีต Master แถว MODEL คอลัมน์ Barcode"); beep(false); return; }
+    let switched = "";
+    if (hit && hit.code !== S.model) { S.model = hit.code; LS.set("piu.model", S.model); renderModels(); switched = "เปลี่ยนเป็นรุ่น " + (hit.short || hit.code) + " · "; }
+    if (SC.BLOCK_REPEAT && PK.res === "OK" && LS.get(packPassedKey(), {})[serial]) { flash("dup", "ซ้ำ! " + serial, "สแกนไปแล้ว · ไม่นับยอดซ้ำ"); beep(false); return; }
     const qty = packQty();
     LS.set("piu.scanLast.PACK", Date.now()); renderPackGap();
     const data = { serial, model: S.model, station: lastSt(), result: PK.res, remark, qty, mode: "PACK", empId: S.user.empId, name: S.user.name, shift: S.shift };
@@ -685,13 +692,14 @@
         LS.set("piu.scanLast.PACK", 0);
         flash("dup", "ซ้ำ! " + serial, (res.warnings || [])[0] || "สแกนไปแล้ว · ไม่นับยอดซ้ำ"); beep(false); renderPack(); return;
       }
-      if (PK.res === "OK") { const m = LS.get(packPassedKey(), {}); m[serial] = when; const k = Object.keys(m); if (k.length > 5000) delete m[k[0]]; LS.set(packPassedKey(), m); }
-      LS.set(packLogKey(), LS.get(packLogKey(), []).concat({ serial, result: PK.res, remark, qty, name: S.user.name, time: API.hm(), queued: !res.sent }).slice(-1000));
+      if (PK.res === "OK" && SC.BLOCK_REPEAT) { const m = LS.get(packPassedKey(), {}); m[serial] = when; const k = Object.keys(m); if (k.length > 5000) delete m[k[0]]; LS.set(packPassedKey(), m); }
+      LS.set(packLogKey(), LS.get(packLogKey(), []).concat({ serial, model: modelObj(S.model).short || S.model, result: PK.res, remark, qty, name: S.user.name, time: API.hm(), queued: !res.sent }).slice(-1000));
       await refreshStatus();
       const actual = (S.status && S.status.kpi && S.status.kpi.output) || 0;
       const p = S.status && S.status.plan;
       const extra = `ยอดวันนี้ ${actual}${p ? " / " + p.target : ""} ชิ้น` + (res.sent ? "" : " · เน็ตหลุด: เก็บในเครื่องแล้ว");
-      if (PK.res === "OK") { flash("ok", serial, `+${qty} ชิ้น · แพ็คเสร็จ`, extra); beep(true); }
+      const mName = modelObj(S.model).short || S.model;
+      if (PK.res === "OK") { flash("ok", mName + "  +" + qty, `${switched}${serial} · แพ็คเสร็จ ${qty} ชิ้น`, extra); beep(true); }
       else { flash("ng", serial, "NG · " + remark, extra); beep(false); PK.res = "OK"; renderPackRes(); }
       renderPack(true);
     } catch (e) {
@@ -1201,7 +1209,7 @@
   // ======================= bootstrap =======================
   function applyMaster() {
     const mRows = S.master.filter((m) => m.type === "MODEL" && String(m.active || "Y").toUpperCase() !== "N");
-    if (mRows.length) S.models = mRows.map((m) => ({ code: m.model, short: m.item || m.model, desc: m.criteria || "", docNo: m.note || "", ct: Number(m.ct) || 0, packQty: Number(m.packQty) || 0 }));
+    if (mRows.length) S.models = mRows.map((m) => ({ code: m.model, short: m.item || m.model, desc: m.criteria || "", docNo: m.note || "", ct: Number(m.ct) || 0, packQty: Number(m.packQty) || 0, barcodes: String(m.barcode || "").toUpperCase().split(/[,;\s]+/).filter(Boolean) }));
     if (!S.models.some((m) => m.code === S.model)) S.model = S.models[0].code;
   }
   async function loadBootstrap() {

@@ -39,7 +39,7 @@ window.PIU_CONFIG = {
   SCAN: {
     GAP_SEC: 10,        // หลังสแกนสำเร็จ สถานีนั้นรับสแกนใหม่ได้อีกครั้งหลังกี่วินาที (กันเบิ้ล)
     MIN_LEN: 6,         // โค้ดที่สั้นกว่านี้ไม่รับ (กันยิงโดนบาร์โค้ดเล็ก เช่น Qty)
-    BLOCK_REPEAT: true  // Serial ที่เคยผ่าน OK ที่สถานีนี้แล้ว ไม่รับซ้ำ / ไม่นับยอดซ้ำ
+    BLOCK_REPEAT: false // บาร์โค้ดกล่องเป็นเลขเดียวต่อรุ่น จึงนับทุกครั้งที่ยิง (กันเบิ้ลด้วย GAP_SEC)
   },
 
   // OEE: Cycle time มาตรฐาน (วินาที/ชิ้น) ของแต่ละรุ่น = สถานีคอขวด
@@ -82,9 +82,9 @@ window.PIU_DEMO = {
   ],
   // โครงเดียวกับชีต Master: type, model, station, step, item, criteria, inputType, min, max, unit, note
   master: [
-    // Type MODEL = รายชื่อรุ่น: item = ชื่อสั้น, criteria = คำอธิบาย, note = เลขเอกสาร, ct = CT มาตรฐาน (วินาที/ชิ้น), packQty = ชิ้นต่อ 1 สแกน
-    { type: "MODEL", model: "KSB100DTR48S332-7978-3", item: "KSB100", criteria: "63A · Metal box", ct: 415.2, packQty: 1 },
-    { type: "MODEL", model: "KSB125HD402-8515-2", item: "KSB125", criteria: "125A", ct: 236.7, packQty: 1 },
+    // Type MODEL = รายชื่อรุ่น: item = ชื่อสั้น, criteria = คำอธิบาย, note = เลขเอกสาร, ct = CT มาตรฐาน (วินาที/ชิ้น), packQty = ชิ้นต่อ 1 สแกน, barcode = บาร์โค้ดบนกล่องของรุ่นนี้ (ตัวอย่าง)
+    { type: "MODEL", model: "KSB100DTR48S332-7978-3", item: "KSB100", criteria: "63A · Metal box", ct: 415.2, packQty: 1, barcode: "DEMO-KSB100" },
+    { type: "MODEL", model: "KSB125HD402-8515-2", item: "KSB125", criteria: "125A", ct: 236.7, packQty: 2, barcode: "2430992292/10" },
     { type: "DAILY", model: "*", station: "*", step: 1, item: "พื้นที่ทำงานสะอาด เป็นระเบียบ (ตัวอย่าง)", inputType: "OKNG" },
     { type: "DAILY", model: "*", station: "*", step: 2, item: "OWS ฉบับล่าสุดอยู่ที่สถานี (ตัวอย่าง)", inputType: "OKNG" },
     { type: "DAILY", model: "*", station: "*", step: 3, item: "เครื่องมือพร้อมใช้ สติกเกอร์สอบเทียบไม่หมดอายุ (ตัวอย่าง)", inputType: "OKNG" },

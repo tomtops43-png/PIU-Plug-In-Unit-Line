@@ -17,7 +17,7 @@
 var TZ = 'Asia/Bangkok';
 
 var SHEETS = {
-  Master:       ['Type', 'Model', 'Station', 'Step', 'Item', 'Criteria', 'InputType', 'Min', 'Max', 'Unit', 'Note', 'Active', 'CT', 'PackQty'],
+  Master:       ['Type', 'Model', 'Station', 'Step', 'Item', 'Criteria', 'InputType', 'Min', 'Max', 'Unit', 'Note', 'Active', 'CT', 'PackQty', 'Barcode'],
   DocIndex:     ['Model', 'Station', 'Lang', 'DocType', 'DocNo', 'Rev', 'Url', 'UpdatedAt', 'Active'],
   Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate', 'PinHash'],
   DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
@@ -88,7 +88,7 @@ function bootstrap_() {
       return { type: String(r.Type).toUpperCase(), model: str_(r.Model) || '*', station: str_(r.Station) || '*', step: str_(r.Step),
                item: str_(r.Item), criteria: str_(r.Criteria), inputType: (str_(r.InputType) || 'OKNG').toUpperCase(),
                min: r.Min === '' ? '' : Number(r.Min), max: r.Max === '' ? '' : Number(r.Max), unit: str_(r.Unit), note: str_(r.Note), active: str_(r.Active),
-               ct: Number(r.CT) > 0 ? Number(r.CT) : '', packQty: Number(r.PackQty) >= 1 ? Math.floor(Number(r.PackQty)) : '' };
+               ct: Number(r.CT) > 0 ? Number(r.CT) : '', packQty: Number(r.PackQty) >= 1 ? Math.floor(Number(r.PackQty)) : '', barcode: str_(r.Barcode).toUpperCase() };
     });
   var docs = rows_('DocIndex').map(function (r) {
     return { model: str_(r.Model) || '*', station: str_(r.Station) || '*', lang: str_(r.Lang).toUpperCase(), docType: str_(r.DocType) || 'OWS',
@@ -209,11 +209,13 @@ function status_(model, date, full) {
   // hourly output at the last station + plan
   var first = STATIONS[0], last = STATIONS[STATIONS.length - 1];
   var hourly = {};
-  var input = {}, out = {}, ngSerials = {}, ngCount = 0, ngList = [];
+  var input = {}, ngSerials = {}, ngCount = 0, ngList = [], outPcs = 0, ngPcs = 0, scans = 0;
   tr.forEach(function (r) {
     var s = str_(r.Serial);
     if (str_(r.Station) === first) input[s] = 1;
-    if (str_(r.Station) === last && str_(r.Result) === 'OK' && !out[s]) { var q = qtyOf_(r.Qty); out[s] = q; var h = fmtTime_(r.Time).slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
+    // every pack scan is one box of Qty pieces (the barcode is the same for every box of a model)
+    if (str_(r.Station) === last && str_(r.Result) === 'OK') { var q = qtyOf_(r.Qty); outPcs += q; scans++; var h = fmtTime_(r.Time).slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
+    if (str_(r.Station) === last && str_(r.Result) === 'NG') ngPcs += qtyOf_(r.Qty);
     if (str_(r.Result) === 'NG') { ngSerials[s] = 1; ngCount++; ngList.push({ time: fmtTime_(r.Time), serial: s, station: str_(r.Station), remark: str_(r.Remark), name: str_(r.Name) }); }
   });
   var repairs = {};
@@ -229,16 +231,13 @@ function status_(model, date, full) {
   var plan = null;
   rows_('Plan').forEach(function (r) { if (fmtDate_(r.Date) === today && str_(r.Model) === model) plan = { shift: str_(r.Shift), target: Number(r.Target) || 0, perHour: Number(r.PerHour) || 0, start: fmtTime_(r.Start), end: fmtTime_(r.End), by: str_(r.Name) }; });
 
-  var outKeys = Object.keys(out);
-  var outPcs = outKeys.reduce(function (t, s) { return t + out[s]; }, 0);
-  var good = outKeys.filter(function (s) { return !ngSerials[s]; }).reduce(function (t, s) { return t + out[s]; }, 0);
   var feed = tr.slice(-40).reverse().map(function (r) {
     return { time: fmtTime_(r.Time), serial: str_(r.Serial), station: str_(r.Station), result: str_(r.Result), name: str_(r.Name), remark: str_(r.Remark) };
   });
   var res = {
     ok: true, date: today, stations: stations, daily: daily, feed: feed, andon: andon, hourly: hourly, plan: plan,
     ngList: ngList.reverse(), defects: defects, downtime: { minutes: downtimeMin, list: downtimeList },
-    kpi: { input: Object.keys(input).length, output: outPcs, scans: outKeys.length, good: good, ng: ngCount, fpy: outPcs ? Math.round(100 * good / outPcs) : null }
+    kpi: { input: Object.keys(input).length, output: outPcs, scans: scans, good: outPcs, ngPcs: ngPcs, ng: ngCount, fpy: outPcs + ngPcs ? Math.round(100 * outPcs / (outPcs + ngPcs)) : null }
   };
   if (full) res.fpNg = fpRows;
   return res;
@@ -278,7 +277,7 @@ function saveTrace_(body) {
   var warnings = [];
   var passed = prev.filter(function (r) { return str_(r.Station) === d.station && str_(r.Result) === 'OK'; })[0];
   // the same serial is never counted twice at one station (re-test after an NG is still allowed)
-  if (passed && d.result === 'OK') return { ok: true, duplicate: true, warnings: ['Serial นี้ผ่าน ' + d.station + ' แล้วเมื่อ ' + fmtDate_(passed.Date) + ' ' + fmtTime_(passed.Time) + ' ไม่นับซ้ำ'] };
+  if (passed && d.result === 'OK' && d.mode !== 'PACK') return { ok: true, duplicate: true, warnings: ['Serial นี้ผ่าน ' + d.station + ' แล้วเมื่อ ' + fmtDate_(passed.Date) + ' ' + fmtTime_(passed.Time) + ' ไม่นับซ้ำ'] };
   if (passed) warnings.push('Serial นี้เคยผ่าน ' + d.station + ' แล้ว');
   var idx = STATIONS.indexOf(d.station);
   if (idx > 0 && d.mode !== 'PACK') { // pack scan: only one scanner at the end of the line
