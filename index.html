@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=15">
+  <link rel="stylesheet" href="assets/css/app.css?v=16">
 </head>
 <body>
   <!-- ============ LOGIN GATE (full screen until an employee logs in) ============ -->
@@ -310,7 +310,8 @@
         <div class="row gap-s wrap no-print">
           <label class="pk-qty">1 สแกน = <input id="pkQty" type="number" min="1" max="999" class="input mono"> ชิ้น</label>
           <button class="btn btn-ghost" id="pkPlan">ตั้งแผน</button>
-          <button class="btn btn-ghost" id="pkReport">⬇ รายงานสิ้นกะ</button>
+          <button class="btn btn-ghost" id="pkPdf">📄 รายงาน PDF</button>
+          <button class="btn btn-ghost" id="pkReport">⬇ CSV สิ้นกะ</button>
           <button class="btn btn-primary" id="pkFull">⛶ เต็มจอ</button>
         </div>
       </div>
@@ -400,7 +401,7 @@
     <!-- ============ REPORT ============ -->
     <section id="view-report" class="view">
       <div class="line-head"><div><h1>รายงานประจำวัน <span class="en">Daily report</span></h1><p class="muted" id="repSub">-</p></div>
-        <div class="row gap-s wrap no-print"><input type="date" id="repDate" class="input w-date"><button class="btn btn-ghost" id="repCsv">Export CSV</button><button class="btn btn-ghost" id="repShift">⬇ รายงานสิ้นกะ</button><button class="btn btn-primary" id="repPrint">พิมพ์ / PDF</button></div></div>
+        <div class="row gap-s wrap no-print"><input type="date" id="repDate" class="input w-date"><button class="btn btn-ghost" id="repCsv">Export CSV</button><button class="btn btn-ghost" id="repShift">⬇ CSV สิ้นกะ</button><button class="btn btn-ghost" id="repPdf">📄 รายงาน PDF</button><button class="btn btn-primary" id="repPrint">พิมพ์ / PDF</button></div></div>
       <div class="kpis" id="repKpis"></div>
       <div class="card oee-card mt"><div class="card-head"><h3>OEE ของวัน <span class="en">A × P × Q</span></h3></div><div class="oee-wrap" id="repOee"></div></div>
       <div class="card mt"><div class="card-head"><h3>สรุปรายสถานี</h3></div><div class="table-wrap"><table class="tbl" id="repTable"></table></div></div>
@@ -557,9 +558,10 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=15"></script>
-  <script src="assets/js/api.js?v=15"></script>
-  <script src="assets/js/app.js?v=15"></script>
+  <script src="assets/js/config.js?v=16"></script>
+  <script src="assets/js/api.js?v=16"></script>
+  <script src="assets/js/report-pdf.js?v=16"></script>
+  <script src="assets/js/app.js?v=16"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
