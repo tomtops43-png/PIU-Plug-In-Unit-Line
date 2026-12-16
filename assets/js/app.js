@@ -1288,8 +1288,11 @@
     const was = !$("#gate").hidden;
     $("#gate").hidden = !show; document.body.classList.toggle("gated", show);
     if (!show) return;
+    const setup = API.needSetup();
+    $("#gateSetup").hidden = !setup; $("#gateForm").hidden = setup;
     $("#gateDemo").hidden = !API.isDemo();
-    $("#gateSettings").hidden = !(API.isDemo() || S.connFailed);
+    $("#gateSettings").hidden = setup || !(API.isDemo() || S.connFailed);
+    if (setup) return;
     if (!was) { $("#gateId").value = ""; resetLoginForm("gate"); setTimeout(() => $("#gateId").focus(), 50); }
     $("#gateFirstBox").hidden = true;
     if (!API.isDemo()) {
@@ -1298,7 +1301,8 @@
   }
   function openSettings() {
     // ADMIN only; also allowed from the login screen while the connection is broken, otherwise nobody could fix it
-    const canApi = API.isDemo() || API.can(S.user, "settings") || (!S.user && S.connFailed);
+    const canApi = API.isDemo() || API.needSetup() || API.can(S.user, "settings") || (!S.user && S.connFailed);
+    $("#shareLink").hidden = !API.apiUrl() || API.isDemo(); $("#exitDemo").hidden = !API.isDemo();
     $("#apiBox").hidden = !canApi; $("#apiLocked").hidden = canApi; $("#testBtn").hidden = !canApi; $("#setSave").textContent = canApi ? "บันทึก" : "ปิด";
     $("#setWho").textContent = S.user ? `ผู้ใช้: ${S.user.name} · ${API.ROLE_TH[API.normRole(S.user.role)]}` : "ยังไม่ได้เข้าสู่ระบบ";
     $("#setUrl").value = API.LS.get(API.K.url, "") || CFG.API_URL || "";
@@ -1319,6 +1323,7 @@
     if (!S.models.some((m) => m.code === S.model)) S.model = S.models[0].code;
   }
   async function loadBootstrap() {
+    if (API.needSetup()) { renderModels(); renderLine(); renderGate(); return; } // waits for the setup link
     try {
       const b = await API.bootstrap();
       S.master = b.master || []; S.docs = b.docs || [];
@@ -1426,6 +1431,17 @@
     });
     $("#gateForm").addEventListener("submit", gateLogin);
     $("#gateSettings").onclick = openSettings;
+    $("#gateManual").onclick = openSettings;
+    $("#gateDemoBtn").onclick = () => { LS.set("piu.demo", true); location.reload(); };
+    $("#exitDemo").onclick = () => { LS.del("piu.demo"); logout(); location.reload(); };
+    $("#shareLink").onclick = async () => {
+      const link = API.connectLink();
+      try {
+        if (navigator.share) { await navigator.share({ title: "เชื่อมต่อ PIU Line", text: "เปิดลิงก์นี้ 1 ครั้งเพื่อเชื่อมต่อเครื่องกับระบบ PIU Line", url: link }); return; }
+      } catch (e) { if (e && e.name === "AbortError") return; }
+      try { await navigator.clipboard.writeText(link); toast("คัดลอกลิงก์แล้ว ส่งไปที่เครื่องใหม่ได้เลย", "ok"); }
+      catch (e) { prompt("คัดลอกลิงก์นี้ไปเปิดที่เครื่องใหม่", link); }
+    };
     $("#gateFirst").onclick = () => openUserDlg(null);
     window.addEventListener("online", () => { renderNet(); API.flush().then(refreshStatus); });
     window.addEventListener("offline", renderNet);
@@ -1438,6 +1454,9 @@
     setTheme(LS.get("piu.theme2", "light"));
     $("#lineName").textContent = CFG.LINE_NAME;
     $("#demoBadge").hidden = !API.isDemo();
+    // a user left over from DEMO on a device that is not connected yet must log in again for real
+    if (API.needSetup() && S.user) { S.user = null; LS.del("piu.user"); API.setSession(null); }
+    if (LS.get("piu.justConnected", 0)) { LS.del("piu.justConnected"); setTimeout(() => toast("เชื่อมต่อระบบแล้ว ✓ เข้าสู่ระบบด้วยรหัสพนักงานได้เลย", "ok"), 400); }
     tick(); setInterval(tick, 1000);
     checkSession(); setInterval(checkSession, 60000); // also logs out users from before PINs existed (no session)
     renderNet(); renderUser(); bind();
