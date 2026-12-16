@@ -600,6 +600,46 @@
     } catch (e) { toast("สร้างรายงานไม่ได้: " + e.message, "ng"); }
   }
 
+  // Production report as PDF (H9 style): all models of the day, printed through a hidden frame -> "Save as PDF"
+  async function exportPdfReport(date) {
+    date = date || API.ymd();
+    if (!window.PIU_PDF) { toast("โหลดตัวสร้างรายงานไม่ได้ ลองรีเฟรชหน้าเว็บ", "ng"); return; }
+    try {
+      toast("กำลังสร้างรายงาน PDF…");
+      await API.flush().catch(() => {});
+      const reps = await Promise.all(S.models.map((m) => API.report(m.code, date).catch(() => null)));
+      const tr = await API.exportRows("", date).catch(() => ({ header: [], rows: [] }));
+      const H = tr.header || [], col = (n) => H.indexOf(n);
+      const scans = (tr.rows || []).filter((r) => r[col("Station")] === lastSt()).map((r) => ({ time: r[col("Time")], model: r[col("Model")], result: r[col("Result")],
+        qty: Number(r[col("Qty")]) || 1, remark: r[col("Remark")], name: r[col("Name")], serial: r[col("Serial")] }));
+      const hourly = {}; let plan = null;
+      reps.forEach((r) => { if (!r) return; Object.entries(r.hourly || {}).forEach(([h, v]) => (hourly[h] = (hourly[h] || 0) + v)); if (r.plan && (!plan || (r.plan.end || "") > (plan.end || ""))) plan = r.plan; });
+      const sw = shiftWindows({ plan, hourly }, date === API.ymd());
+      const d = new Date();
+      const D = {
+        date, isToday: date === API.ymd(), nowMin: d.getHours() * 60 + d.getMinutes(),
+        generated: new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" }).format(d) + " " + API.hm() + " น.",
+        user: S.user ? S.user.name : "", line: CFG.LINE_NAME || "PIU Line", shiftName: (sw.sh.name || "กะเช้า") + ` ${sw.sh.start}–${sw.sh.end}` + (sw.useOt ? " + OT" : ""),
+        target: CFG.OEE_TARGET || 85, win: sw.win, otWin: sw.useOt && sw.sh.ot ? sw.sh.ot.map(toMin) : null,
+        models: S.models.map((m, i) => ({ code: m.code, short: m.short, ct: m.ct || (CFG.IDEAL_CT_SEC || {})[m.code] || 0, plan: reps[i] && reps[i].plan, report: reps[i], oee: reps[i] ? oeeCalc(reps[i], m.code, date) : null })),
+        scans
+      };
+      const html = window.PIU_PDF.build(D);
+      let f = $("#pdfFrame");
+      if (f) f.remove();
+      f = document.createElement("iframe"); f.id = "pdfFrame";
+      f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+      document.body.appendChild(f);
+      const doc = f.contentWindow.document; doc.open(); doc.write(html); doc.close();
+      const oldTitle = document.title; document.title = `PIU-Production-Report_${date}`;
+      await new Promise((r) => (doc.readyState === "complete" ? r() : f.addEventListener("load", r, { once: true })));
+      try { await Promise.race([doc.fonts.ready, new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* ignore */ }
+      f.contentWindow.focus(); f.contentWindow.print();
+      setTimeout(() => (document.title = oldTitle), 1500);
+      toast("เลือกเครื่องพิมพ์ \"บันทึกเป็น PDF / Save as PDF\" แล้วกดบันทึก", "ok");
+    } catch (e) { toast("สร้างรายงาน PDF ไม่ได้: " + e.message, "ng"); }
+  }
+
   // ======================= PACK SCAN (one scanner at the end of the line) =======================
   // Every scan = one packed box at the last station, counted as Qty pieces.
   const PK = { res: "OK" };
@@ -789,6 +829,7 @@
     $("#pkDefect").addEventListener("change", () => $("#pkInput").focus());
     $("#pkPlan").onclick = openPlan;
     $("#pkReport").onclick = () => exportShiftReport(API.ymd());
+    $("#pkPdf").onclick = () => exportPdfReport(API.ymd());
     $("#pkShiftEndBtn").onclick = () => exportShiftReport(API.ymd());
     $("#pkFull").onclick = () => {
       const on = !document.body.classList.contains("kiosk");
@@ -1317,6 +1358,7 @@
     $("#planReportBtn").onclick = () => exportShiftReport(API.ymd());
     $("#shiftEndBtn").onclick = () => exportShiftReport(API.ymd());
     $("#repShift").onclick = () => exportShiftReport($("#repDate").value || API.ymd());
+    $("#repPdf").onclick = () => exportPdfReport($("#repDate").value || API.ymd());
     $("#planForm").addEventListener("submit", savePlan);
     $("#planCancel").onclick = () => $("#planDlg").close();
     $("#ngFilter").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; S.ngFilter = b.dataset.f; $$("#ngFilter button").forEach((x) => x.classList.toggle("active", x === b)); renderNg(); });
