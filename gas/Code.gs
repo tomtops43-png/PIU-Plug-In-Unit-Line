@@ -63,11 +63,11 @@ function doPost(e) {
     if (!body.clientId) throw new Error('Missing clientId');
     lock.waitLock(20000);
     var kind = body.kind;
-    var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users' };
+    var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
-    if (kind !== 'andon_close' && kind !== 'user' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
-    var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_ };
+    if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
+    var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -291,6 +291,43 @@ function saveTrace_(body) {
   return { ok: true, warnings: warnings };
 }
 
+// ADMIN taps "bind" on the pack page: add the box barcode to the model's MODEL row (creates the row if missing)
+function saveModelBarcode_(body) {
+  var d = body.data || {};
+  var model = str_(d.model), code = str_(d.barcode).toUpperCase();
+  if (!model || code.length < 3) throw new Error('ต้องมีรุ่นและบาร์โค้ด');
+  var sh = sheet_('Master');
+  var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var c = function (name) { var i = h.indexOf(name); if (i < 0) throw new Error('ชีต Master ไม่มีคอลัมน์ ' + name + ' (รัน setupSheets)'); return i; };
+  var cType = c('Type'), cModel = c('Model'), cBar = c('Barcode');
+  var n = sh.getLastRow() - 1;
+  var data = n > 0 ? sh.getRange(2, 1, n, h.length).getValues() : [];
+  var split = function (v) { return String(v || '').toUpperCase().split(/[,;\s]+/).filter(function (x) { return x; }); };
+  var rowIdx = -1, orphans = [];
+  data.forEach(function (r, i) {
+    var t = String(r[cType]).toUpperCase().trim(), m = str_(r[cModel]);
+    if (t === 'MODEL' && m !== model && split(r[cBar]).indexOf(code) >= 0) throw new Error('บาร์โค้ดนี้ผูกกับ ' + m + ' อยู่แล้ว');
+    if (t === 'MODEL' && m === model && rowIdx < 0) rowIdx = i;
+    // a row someone started by hand with only this barcode in it (no Type / Model): tidy it up
+    if (!t && !m && split(r[cBar]).indexOf(code) >= 0 && r.join('').trim().toUpperCase() === str_(r[cBar]).toUpperCase()) orphans.push(i + 2);
+  });
+  var list;
+  if (rowIdx >= 0) {
+    list = split(data[rowIdx][cBar]);
+    if (list.indexOf(code) < 0) list.push(code);
+    sh.getRange(rowIdx + 2, cBar + 1).setNumberFormat('@').setValue(list.join(', '));
+  } else {
+    list = [code];
+    var rec = { Type: 'MODEL', Model: model, Item: str_(d.short) || model, Criteria: str_(d.desc), Active: 'TRUE', CT: Number(d.ct) || '', PackQty: qtyOf_(d.packQty), Barcode: code };
+    var row = h.map(function (k) { return rec[k] === undefined ? '' : rec[k]; });
+    var at = orphans.length ? orphans.shift() : sh.getLastRow() + 1;
+    sh.getRange(at, cBar + 1).setNumberFormat('@');
+    sh.getRange(at, 1, 1, h.length).setValues([row]);
+  }
+  orphans.reverse().forEach(function (r) { sh.deleteRow(r); });
+  return { ok: true, warnings: [], model: model, barcode: list.join(', ') };
+}
+
 // pieces per pack scan set in Master (Type MODEL, column PackQty); wins over what the tablet sent
 function modelPackQty_(model) {
   var r = rows_('Master').filter(function (x) { return String(x.Type).toUpperCase() === 'MODEL' && str_(x.Model) === model; })[0];
@@ -431,7 +468,7 @@ var ROLES = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var PERM = {
   trace: ['OP', 'LEADER', 'QC', 'ADMIN'], daily: ['OP', 'LEADER', 'QC', 'ADMIN'],
   andon_open: ['OP', 'LEADER', 'QC', 'ADMIN'], andon_close: ['OP', 'LEADER', 'QC', 'ADMIN'],
-  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], user: ['ADMIN']
+  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], user: ['ADMIN'], model: ['ADMIN']
 };
 var ROLE_TH = { OP: 'พนักงาน', LEADER: 'หัวหน้าไลน์', QC: 'QC', ADMIN: 'ผู้ดูแลระบบ' };
 function normRole_(v) {
@@ -564,6 +601,22 @@ function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).se
 // One-time setup (run from the Apps Script editor)
 // =============================================================
 
+// starting MODEL rows (edit them in the sheet afterwards). Barcode is left blank: bind it from the pack page.
+var DEFAULT_MODELS = [
+  { Model: 'KSB100DTR48S332-7978-3', Item: 'KSB100', Criteria: '63A · Metal box', Note: 'JRTL-AL-056', CT: 415.2, PackQty: 1 },
+  { Model: 'KSB125HD402-8515-2', Item: 'KSB125', Criteria: '125A', Note: 'JRTL-AL-055', CT: 236.7, PackQty: 1 }
+];
+function seedModels_() {
+  var sh = sheet_('Master');
+  var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+  var have = rows_('Master').filter(function (r) { return String(r.Type).toUpperCase().trim() === 'MODEL'; }).map(function (r) { return str_(r.Model); });
+  DEFAULT_MODELS.forEach(function (m) {
+    if (have.indexOf(m.Model) >= 0) return;
+    var rec = Object.assign({ Type: 'MODEL', Active: 'TRUE', Barcode: '' }, m);
+    sh.appendRow(h.map(function (k) { return rec[k] === undefined ? '' : rec[k]; }));
+  });
+}
+
 /** Creates any missing sheets with headers. Safe to run again: existing data is kept. */
 function setupSheets() {
   var ss = SpreadsheetApp.getActive();
@@ -585,6 +638,7 @@ function setupSheets() {
       if (i >= 0) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
     });
   });
+  seedModels_();
   var tmp = ss.getSheetByName('Sheet1') || ss.getSheetByName('แผ่น1');
   if (tmp && tmp.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(tmp);
   SpreadsheetApp.getUi && Logger.log('Sheets ready');
