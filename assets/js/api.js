@@ -80,7 +80,7 @@
     trace: ["OP", "LEADER", "QC", "ADMIN"], daily: ["OP", "LEADER", "QC", "ADMIN"],
     andon_open: ["OP", "LEADER", "QC", "ADMIN"], andon_close: ["OP", "LEADER", "QC", "ADMIN"],
     fp: ["QC", "LEADER", "ADMIN"], ng: ["LEADER", "QC", "ADMIN"], plan: ["LEADER", "ADMIN"],
-    report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"], user: ["ADMIN"]
+    report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"], user: ["ADMIN"], model: ["ADMIN"]
   };
   function normRole(v) {
     const s = String(v || "").toUpperCase();
@@ -148,6 +148,20 @@
         if (x.resetPin) { const pins = LS.get(K.demoPins, {}); pins[x.empId] = ""; LS.set(K.demoPins, pins); }
         delete x.resetPin;
         return { ok: true, warnings: [], user: normUser(x) };
+      }
+      if (job.kind === "model") { // DEMO: bind a barcode to a model in the sample Master
+        const actor = normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId)));
+        if (!can(actor, "model")) return { ok: false, error: "ผูกบาร์โค้ดได้เฉพาะผู้ดูแลระบบ" };
+        const d = job.data, code = String(d.barcode || "").trim().toUpperCase();
+        const M = window.PIU_DEMO.master;
+        const other = M.find((r) => r.type === "MODEL" && r.model !== d.model && String(r.barcode || "").toUpperCase().split(/[,;\s]+/).includes(code));
+        if (other) return { ok: false, error: "บาร์โค้ดนี้ผูกกับ " + other.model + " อยู่แล้ว" };
+        let r = M.find((x) => x.type === "MODEL" && x.model === d.model);
+        if (!r) { r = { type: "MODEL", model: d.model, item: d.short || d.model, criteria: d.desc || "", active: "TRUE", ct: d.ct || "", packQty: d.packQty || 1, barcode: "" }; M.push(r); }
+        const list = String(r.barcode || "").split(/[,;\s]+/).filter(Boolean);
+        if (!list.map((x) => x.toUpperCase()).includes(code)) list.push(code);
+        r.barcode = list.join(", ");
+        return { ok: true, warnings: [], model: d.model, barcode: r.barcode };
       }
       const perr = permError(normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId))), job.kind, job.data);
       if (perr) return { ok: false, error: perr };

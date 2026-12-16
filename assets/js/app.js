@@ -677,7 +677,12 @@
     // one barcode per model: the scan picks the model by itself (Master sheet, column Barcode)
     const known = S.models.filter((m) => (m.barcodes || []).length);
     const hit = known.find((m) => m.barcodes.includes(serial));
-    if (known.length && !hit) { flash("ng", serial, "ไม่รู้จักบาร์โค้ดนี้ · ไม่บันทึก", "เพิ่มในชีต Master แถว MODEL คอลัมน์ Barcode"); beep(false); return; }
+    if (known.length && !hit) {
+      const admin = API.can(S.user, "model");
+      flash("ng", serial, "ไม่รู้จักบาร์โค้ดนี้ · ไม่บันทึก", admin ? "กดปุ่มใต้ช่องสแกน เพื่อผูกกับรุ่น" : "ให้ ADMIN เข้าสู่ระบบแล้วยิงอีกครั้ง เพื่อผูกบาร์โค้ดกับรุ่น");
+      beep(false); if (admin) showPackReg(serial); return;
+    }
+    hidePackReg();
     let switched = "";
     if (hit && hit.code !== S.model) { S.model = hit.code; LS.set("piu.model", S.model); renderModels(); switched = "เปลี่ยนเป็นรุ่น " + (hit.short || hit.code) + " · "; }
     if (SC.BLOCK_REPEAT && PK.res === "OK" && LS.get(packPassedKey(), {})[serial]) { flash("dup", "ซ้ำ! " + serial, "สแกนไปแล้ว · ไม่นับยอดซ้ำ"); beep(false); return; }
@@ -713,8 +718,59 @@
     $("#pkDefectRow").hidden = PK.res !== "NG";
     if (PK.res === "NG") $("#pkDefect").innerHTML = `<option value="">เลือกอาการ NG…</option>` + defectList().map((d) => `<option>${esc(d)}</option>`).join("");
   }
+  // ADMIN: an unknown box barcode is bound to a model in one tap (saved to Master, Type MODEL, column Barcode)
+  function hidePackReg() { const b = $("#pkReg"); b.hidden = true; b.innerHTML = ""; }
+  function showPackReg(code) {
+    const b = $("#pkReg");
+    b.innerHTML = `<span>บาร์โค้ด <b class="mono">${esc(code)}</b> ยังไม่ผูกกับรุ่นไหน · ผูกกับ:</span><span class="pk-reg-btns">` +
+      S.models.map((m) => `<button type="button" class="${m.code === S.model ? "primary" : ""}" data-reg="${esc(m.code)}">${esc(m.short || m.code)} + นับกล่องนี้</button>`).join("") +
+      `<button type="button" data-reg="">ยกเลิก</button></span>`;
+    b.dataset.code = code; b.hidden = false;
+  }
+  async function bindBarcode(model, code) {
+    const m = modelObj(model);
+    $$("#pkReg button").forEach((x) => (x.disabled = true));
+    try {
+      const res = await API.submit("model", { empId: S.user.empId, name: S.user.name, model, barcode: code, short: m.short || model, desc: m.desc || "",
+        ct: m.ct || (CFG.IDEAL_CT_SEC || {})[model] || "", packQty: packQty() });
+      if (!res.sent) throw new Error("ยังส่งไม่ได้ (เน็ตหลุด) · จะส่งให้เองเมื่อเน็ตกลับมา แล้วยิงกล่องใหม่อีกครั้ง");
+      // use it right away on this tablet; other tablets get it on their next refresh
+      const row = S.master.find((r) => r.type === "MODEL" && r.model === model);
+      if (row) row.barcode = res.barcode || code;
+      else S.master.push({ type: "MODEL", model, item: m.short || model, criteria: m.desc || "", active: "TRUE", ct: m.ct || "", packQty: packQty(), barcode: res.barcode || code });
+      applyMaster(); renderModels();
+      hidePackReg(); toast(`ผูก ${code} กับ ${m.short || model} แล้ว (บันทึกในชีต Master)`, "ok");
+      S.model = model; LS.set("piu.model", model);
+      await doPackScan(code);
+    } catch (e) {
+      toast("ผูกบาร์โค้ดไม่ได้: " + e.message, "ng");
+      $$("#pkReg button").forEach((x) => (x.disabled = false));
+    }
+  }
   function bindPack() {
-    $("#pkForm").addEventListener("submit", (e) => { e.preventDefault(); doPackScan($("#pkInput").value); });
+    $("#pkReg").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-reg]"); if (!btn) return;
+      if (!btn.dataset.reg) { hidePackReg(); $("#pkInput").focus(); return; }
+      bindBarcode(btn.dataset.reg, $("#pkReg").dataset.code);
+    });
+    $("#pkForm").addEventListener("submit", (e) => { e.preventDefault(); clearTimeout(PK.autoT); doPackScan($("#pkInput").value); });
+    // many USB scanners send no Enter at the end: count the scan once the keys stop coming.
+    // scanner keys arrive a few ms apart -> short wait; slow hand typing -> longer wait
+    const pkIn = $("#pkInput"); let lastKey = 0, fast = 0;
+    pkIn.addEventListener("input", () => {
+      const now = Date.now(), dt = now - lastKey; lastKey = now;
+      fast = dt < 60 ? fast + 1 : 0;
+      clearTimeout(PK.autoT);
+      const v = pkIn.value.trim();
+      if (v.length < (SC.MIN_LEN || 6)) return;
+      // exact match with a barcode in Master -> count now, no waiting
+      if (S.models.some((m) => (m.barcodes || []).includes(v.toUpperCase()))) { doPackScan(pkIn.value); return; }
+      const wait = fast >= 3 ? (SC.AUTO_MS || 300) : (SC.AUTO_SLOW_MS || 1500);
+      PK.autoT = setTimeout(() => { if (pkIn.value.trim()) doPackScan(pkIn.value); }, wait);
+    });
+    pkIn.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && pkIn.value.trim()) { e.preventDefault(); clearTimeout(PK.autoT); doPackScan(pkIn.value); }
+    });
     $("#pkModels").addEventListener("click", (e) => {
       const b = e.target.closest("[data-model]"); if (!b) return;
       S.model = b.dataset.model; LS.set("piu.model", S.model); renderModels(); S.status = null; refreshStatus().then(() => renderPack());

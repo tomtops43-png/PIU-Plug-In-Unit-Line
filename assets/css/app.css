@@ -759,3 +759,15 @@ body.kiosk .pk-head { margin-top: 8px; }
 .pk-feed-head h3 { margin: 0; font-size: 16px; }
 .pk-main .pk-feed { max-height: 250px; }
 .hbar.brk .v { visibility: hidden; } .hbar .brk-lbl { position: absolute; bottom: 34px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--muted); }
+
+/* unknown barcode: ADMIN can bind it to a model in one tap */
+.pk-reg { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 2px; padding: 12px 14px; border-radius: 14px; background: var(--warn-soft, #fff4e0); border: 1px solid var(--warn, #f59e0b); font-size: 15px; }
+.pk-reg[hidden] { display: none; }
+.pk-reg b.mono { font-size: 17px; }
+.pk-reg .pk-reg-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.pk-reg button { font: inherit; font-weight: 700; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line, #cbd5e1); background: #fff; cursor: pointer; }
+.pk-reg button.primary { background: var(--brand, #2563eb); color: #fff; border-color: transparent; }
+
+/* the person wants only the big count: hide the code while the scanner types it */
+#pkInput { color: transparent; caret-color: transparent; text-shadow: none; }
+#pkInput::selection { background: transparent; }
