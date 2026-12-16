@@ -30,7 +30,29 @@
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const apiUrl = () => (LS.get(K.url, "") || CFG.API_URL || "").trim();
   const token = () => LS.get(K.token, "");
-  const isDemo = () => !apiUrl();
+  // DEMO only when asked for (?demo=1 or Settings); a device that is not connected yet shows the setup screen instead
+  const demoOn = () => /[?&]demo=1\b/.test(location.search) || !!LS.get("piu.demo", false);
+  const isDemo = () => !apiUrl() && demoOn();
+  const needSetup = () => !apiUrl() && !demoOn();
+  // one-tap setup link made on a connected device: <site>#connect=<base64 {u, t}>. The part after # never reaches any server.
+  const b64e = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const b64d = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, "+").replace(/_/g, "/"))));
+  function connectLink() { return location.origin + location.pathname + "#connect=" + b64e(JSON.stringify({ u: apiUrl(), t: token() })); }
+  function readConnectLink() {
+    const m = /[#&]connect=([A-Za-z0-9_-]+)/.exec(location.hash || ""); if (!m) return false;
+    try {
+      const x = JSON.parse(b64d(m[1]));
+      if (/^https:\/\/script\.google(usercontent)?\.com\//.test(String(x.u || ""))) {
+        LS.set(K.url, String(x.u).trim()); LS.set(K.token, String(x.t || "").trim()); LS.del("piu.demo");
+        LS.set("piu.justConnected", 1);
+      }
+    } catch (e) { /* bad link: ignore */ }
+    history.replaceState(null, "", location.pathname + location.search);
+    return true;
+  }
+  readConnectLink();
+  // link opened while the page is already open (only the # part changed): apply it and start fresh
+  window.addEventListener("hashchange", () => { if (readConnectLink()) location.reload(); });
 
   // ---------------- helpers shared with demo backend ----------------
   const pad = (n) => String(n).padStart(2, "0");
@@ -341,7 +363,7 @@
 
   async function flush() {
     if (flushing) return { sent: 0 };
-    if (!isDemo() && !navigator.onLine) return { sent: 0 };
+    if (needSetup() || (!isDemo() && !navigator.onLine)) return { sent: 0 };
     flushing = true; let sent = 0, lastError = null;
     try {
       await ready;
@@ -407,7 +429,7 @@
   }
 
   window.PIU_API = {
-    LS, K, uid, isDemo, apiUrl, token, evalItem, ymd, hm, stationIndex,
+    LS, K, uid, isDemo, needSetup, connectLink, apiUrl, token, evalItem, ymd, hm, stationIndex,
     ROLE_TH, PERM, normRole, normStations, normUser, can, canStation,
     users: () => read("users", {}, "users"),
     setApi(url, tok) { LS.set(K.url, (url || "").trim()); LS.set(K.token, (tok || "").trim()); },

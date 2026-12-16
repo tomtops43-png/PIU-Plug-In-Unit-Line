@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=17">
+  <link rel="stylesheet" href="assets/css/app.css?v=18">
 </head>
 <body>
   <!-- ============ LOGIN GATE (full screen until an employee logs in) ============ -->
@@ -118,6 +118,16 @@
           <button class="btn btn-primary btn-xl" type="submit" id="gateOk">เข้าสู่ระบบ</button>
         </form>
         <div id="gateFirstBox" class="banner warn" hidden>ยังไม่มีผู้ใช้ในระบบ <button class="btn btn-ghost" type="button" id="gateFirst">สร้างผู้ดูแลระบบคนแรก</button></div>
+        <div id="gateSetup" class="gate-setup" hidden>
+          <div class="gs-ico">📲</div>
+          <h3>เครื่องนี้ยังไม่ได้เชื่อมต่อระบบ</h3>
+          <ol>
+            <li>ที่เครื่องที่ใช้งานอยู่แล้ว ให้ <b>ADMIN</b> เปิด ⚙️ ตั้งค่า แล้วกด <b>"ส่งลิงก์ตั้งค่าเครื่องใหม่"</b></li>
+            <li>ส่งลิงก์นั้นมาที่เครื่องนี้ (เช่นทาง LINE) แล้วเปิดลิงก์ 1 ครั้ง</li>
+            <li>เสร็จแล้ว เข้าสู่ระบบด้วยรหัสพนักงานได้เลย ไม่ต้องตั้งค่าอีก</li>
+          </ol>
+          <div class="row gap-s wrap center"><button class="btn btn-ghost" type="button" id="gateManual">ADMIN: ใส่ URL / Token เอง</button><button class="btn btn-ghost" type="button" id="gateDemoBtn">ดูตัวอย่าง (DEMO)</button></div>
+        </div>
         <div id="gateDemo" class="muted gate-hint" hidden>โหมด DEMO: รหัส 1001 (พนักงาน) · 9001 (หัวหน้า) · 5001 (QC) · 9999 (Admin) รหัสผ่าน 1234</div>
         <div class="gate-foot">
           <span><span class="dot-ok"></span> <span id="gateNet">พร้อมใช้งาน</span></span>
@@ -464,6 +474,9 @@
         <input id="setUrl" class="input mono" placeholder="https://script.google.com/macros/s/.../exec">
         <label class="lbl">Token</label>
         <input id="setToken" class="input mono" type="password" placeholder="รหัสลับเดียวกับใน Script Properties">
+        <button class="btn btn-primary" id="shareLink" type="button">📲 ส่งลิงก์ตั้งค่าเครื่องใหม่</button>
+        <div class="muted s">เปิดลิงก์นี้บนมือถือ / แท็บเล็ตเครื่องใหม่ 1 ครั้ง เครื่องนั้นจะเชื่อมต่อระบบให้เอง · ส่งเฉพาะในกลุ่มทีมงาน เพราะในลิงก์มี Token</div>
+        <button class="btn btn-ghost" id="exitDemo" type="button" hidden>ออกจากโหมด DEMO</button>
       </div>
       <div id="apiLocked" class="banner warn" hidden>แก้ URL / Token ได้เฉพาะผู้ดูแลระบบ (ADMIN) <button class="btn btn-ghost" id="adminLogin" type="button">เข้าสู่ระบบ ADMIN</button></div>
       <label class="lbl">ธีม</label>
@@ -561,11 +574,11 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=17"></script>
-  <script src="assets/js/api.js?v=17"></script>
-  <script src="assets/js/report-pdf.js?v=17"></script>
-  <script src="assets/js/app.js?v=17"></script>
-  <script src="assets/js/history.js?v=17"></script>
+  <script src="assets/js/config.js?v=18"></script>
+  <script src="assets/js/api.js?v=18"></script>
+  <script src="assets/js/report-pdf.js?v=18"></script>
+  <script src="assets/js/app.js?v=18"></script>
+  <script src="assets/js/history.js?v=18"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
