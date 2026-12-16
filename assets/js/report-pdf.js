@@ -67,8 +67,9 @@
     // overall OEE from the per-model OEE (same shift windows; stops counted once)
     const os = models.map((m) => m.oee).filter(Boolean);
     let O = null;
-    if (os.length && os[0].planned) {
-      const planned = os[0].planned, down = Math.max(...os.map((o) => o.down || 0)), run = Math.max(0, planned - down);
+    if (os.length && os.some((o) => o.planned)) {
+      // one line window: the longest planned time (a model running into OT makes the whole line's window longer)
+      const planned = Math.max(...os.map((o) => o.planned || 0)), down = Math.max(...os.map((o) => o.down || 0)), run = Math.max(0, planned - down);
       const ideal = os.reduce((t, o) => t + (o.ideal || 0), 0), idealGood = os.reduce((t, o) => t + (o.idealGood || 0), 0);
       const output = os.reduce((t, o) => t + (o.output || 0), 0), good = os.reduce((t, o) => t + (o.good || 0), 0);
       const A = planned ? run / planned : null, P = run && ideal ? ideal / run : (run ? 0 : null), Q = output ? good / output : null;
