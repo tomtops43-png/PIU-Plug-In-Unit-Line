@@ -187,7 +187,8 @@
   }
   async function refreshStatus() {
     try {
-      S.status = withQueued(await API.status(S.model));
+      S.statusRaw = await API.status(S.model); S.statusRawModel = S.model;
+      S.status = withQueued(S.statusRaw);
       if (S.status.fromCache) $("#feed").dataset.cache = "1";
     } catch (e) { /* keep last */ }
     renderLine();
@@ -689,28 +690,35 @@
     const qty = packQty();
     LS.set("piu.scanLast.PACK", Date.now()); renderPackGap();
     const data = { serial, model: S.model, station: lastSt(), result: PK.res, remark, qty, mode: "PACK", empId: S.user.empId, name: S.user.name, shift: S.shift };
-    try {
-      const res = await API.submit("trace", data);
-      const when = API.ymd() + " " + API.hm();
-      if (res.duplicate) {
-        const m = LS.get(packPassedKey(), {}); m[serial] = when; LS.set(packPassedKey(), m);
-        LS.set("piu.scanLast.PACK", 0);
-        flash("dup", "ซ้ำ! " + serial, (res.warnings || [])[0] || "สแกนไปแล้ว · ไม่นับยอดซ้ำ"); beep(false); renderPack(); return;
-      }
-      if (PK.res === "OK" && SC.BLOCK_REPEAT) { const m = LS.get(packPassedKey(), {}); m[serial] = when; const k = Object.keys(m); if (k.length > 5000) delete m[k[0]]; LS.set(packPassedKey(), m); }
-      LS.set(packLogKey(), LS.get(packLogKey(), []).concat({ serial, model: modelObj(S.model).short || S.model, result: PK.res, remark, qty, name: S.user.name, time: API.hm(), queued: !res.sent }).slice(-1000));
-      await refreshStatus();
-      const actual = (S.status && S.status.kpi && S.status.kpi.output) || 0;
-      const p = S.status && S.status.plan;
-      const extra = `ยอดวันนี้ ${actual}${p ? " / " + p.target : ""} ชิ้น` + (res.sent ? "" : " · เน็ตหลุด: เก็บในเครื่องแล้ว");
-      const mName = modelObj(S.model).short || S.model;
-      if (PK.res === "OK") { flash("ok", mName + "  +" + qty, `${switched}${serial} · แพ็คเสร็จ ${qty} ชิ้น`, extra); beep(true); }
-      else { flash("ng", serial, "NG · " + remark, extra); beep(false); PK.res = "OK"; renderPackRes(); }
-      renderPack(true);
-    } catch (e) {
+    // show the count at once: the scan is in the local queue before any network call; the sheet is synced in the background
+    const sending = API.submit("trace", data);
+    const mName = modelObj(S.model).short || S.model;
+    const logRow = { serial, model: mName, result: PK.res, remark, qty, name: S.user.name, time: API.hm(), queued: true };
+    LS.set(packLogKey(), LS.get(packLogKey(), []).concat(logRow).slice(-1000));
+    if (S.statusRaw && S.statusRawModel === S.model) S.status = withQueued(S.statusRaw);
+    const actual = (S.status && S.status.kpi && S.status.kpi.output) || 0;
+    const p = S.status && S.status.plan;
+    const extra = `ยอดวันนี้ ${actual}${p ? " / " + p.target : ""} ชิ้น`;
+    const wasRes = PK.res;
+    if (wasRes === "OK") { flash("ok", mName + "  +" + qty, `${switched}แพ็คเสร็จ ${qty} ชิ้น`, extra); beep(true); }
+    else { flash("ng", "NG", remark, extra); beep(false); PK.res = "OK"; renderPackRes(); }
+    renderPack(true);
+    $("#pkInput").focus();
+    sending.then(async (res) => {
+      const log = LS.get(packLogKey(), []); const me = log.find((r) => r.serial === serial && r.time === logRow.time && r.queued);
+      if (me && res.sent) { me.queued = false; LS.set(packLogKey(), log); }
+      if (SC.BLOCK_REPEAT && wasRes === "OK" && !res.duplicate) { const m = LS.get(packPassedKey(), {}); m[serial] = API.ymd() + " " + API.hm(); const k = Object.keys(m); if (k.length > 5000) delete m[k[0]]; LS.set(packPassedKey(), m); }
+      if (res.duplicate) { flash("dup", "ซ้ำ! ไม่นับยอด", (res.warnings || [])[0] || "สแกนไปแล้ว"); beep(false); }
+      else if (!res.sent) toast("เน็ตหลุด: เก็บยอดไว้ในเครื่องแล้ว จะส่งให้เองเมื่อเน็ตกลับมา", "warn");
+      await refreshStatus(); renderPack();
+    }).catch(async (e) => {
+      // the server refused it (not a network drop): take the count back off and say why
+      const log = LS.get(packLogKey(), []).filter((r) => !(r.serial === serial && r.time === logRow.time && r.queued)); LS.set(packLogKey(), log);
       LS.set("piu.scanLast.PACK", 0); renderPackGap();
-      flash("ng", "บันทึกไม่สำเร็จ", e.message); beep(false);
-    }
+      flash("ng", "บันทึกไม่สำเร็จ · ยอดไม่นับ", e.message); beep(false);
+      await refreshStatus(); renderPack();
+    });
+    return;
     $("#pkInput").focus();
   }
   function renderPackRes() {
