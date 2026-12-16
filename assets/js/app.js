@@ -452,6 +452,7 @@
     else if (S.view === "report") loadReport();
     else if (S.view === "docs") renderDocs();
     else if (S.view === "team") loadTeam();
+    else if (S.view === "history" && window.PIU_HIST) window.PIU_HIST.show();
   }
 
   // ---------- pareto helper ----------
@@ -1450,5 +1451,7 @@
     API.flush();
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   }
+  // internals for the history / analytics page (history.js)
+  window.PIU_APP = { S, CFG, API, modelObj, shiftWindows, oeeCalc, toMin, toast, exportPdfReport };
   init();
 })();
