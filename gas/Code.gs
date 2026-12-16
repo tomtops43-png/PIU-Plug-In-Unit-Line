@@ -46,6 +46,7 @@ function doGet(e) {
       case 'export':    return json_(exportRows_(p.date || now_().date, p.model));
       case 'trace':     return json_(trace_(p.serial));
       case 'users':     return json_(users_());
+      case 'history':   return json_(history_(p.from, p.to));
       default:          return json_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {
@@ -241,6 +242,43 @@ function status_(model, date, full) {
   };
   if (full) res.fpNg = fpRows;
   return res;
+}
+
+// Pack scans, Andon stops and plans for a date range (for the history / analytics page)
+// scans: [date, time HH:mm:ss, model, result, qty, remark, name, serial]
+function history_(from, to) {
+  var today = now_().date;
+  from = /^\d{4}-\d{2}-\d{2}$/.test(String(from || '')) ? String(from) : today;
+  to = /^\d{4}-\d{2}-\d{2}$/.test(String(to || '')) ? String(to) : from;
+  if (to < from) { var t = from; from = to; to = t; }
+  var last = STATIONS[STATIONS.length - 1];
+  var inRange = function (d) { return d >= from && d <= to; };
+  var secs = function (r) {
+    var ts = r.Timestamp;
+    if (ts instanceof Date) return Utilities.formatDate(ts, TZ, 'HH:mm:ss');
+    if (ts) { var d = new Date(ts); if (!isNaN(d)) return Utilities.formatDate(d, TZ, 'HH:mm:ss'); }
+    return fmtTime_(r.Time) + ':00';
+  };
+  var scans = [];
+  rows_('Traceability').forEach(function (r) {
+    var d = fmtDate_(r.Date);
+    if (!inRange(d) || str_(r.Station) !== last) return;
+    var tm = secs(r);
+    if (tm.slice(0, 5) !== fmtTime_(r.Time)) tm = fmtTime_(r.Time) + ':00'; // Timestamp from another day/zone: trust Time
+    scans.push([d, tm, str_(r.Model), str_(r.Result), qtyOf_(r.Qty), str_(r.Remark), str_(r.Name), str_(r.Serial)]);
+  });
+  var downtime = [];
+  rows_('Downtime').forEach(function (r) {
+    var d = fmtDate_(r.Date); if (!inRange(d)) return;
+    downtime.push({ id: str_(r.Id), date: d, start: fmtTime_(r.Start), end: fmtTime_(r.End), minutes: Number(r.Minutes) || 0, model: str_(r.Model),
+                    station: str_(r.Station), category: str_(r.Category), detail: str_(r.Detail), by: str_(r.OpenedBy), closedBy: str_(r.ClosedBy) });
+  });
+  var plans = {};
+  rows_('Plan').forEach(function (r) {
+    var d = fmtDate_(r.Date); if (!inRange(d)) return;
+    plans[d + '|' + str_(r.Model)] = { date: d, model: str_(r.Model), target: Number(r.Target) || 0, perHour: Number(r.PerHour) || 0, start: fmtTime_(r.Start), end: fmtTime_(r.End) };
+  });
+  return { ok: true, from: from, to: to, today: today, scans: scans, downtime: downtime, plans: Object.keys(plans).map(function (k) { return plans[k]; }) };
 }
 
 function exportRows_(date, model) {

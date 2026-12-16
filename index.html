@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=16">
+  <link rel="stylesheet" href="assets/css/app.css?v=17">
 </head>
 <body>
   <!-- ============ LOGIN GATE (full screen until an employee logs in) ============ -->
@@ -154,6 +154,7 @@
     <button data-view="plan"><svg viewBox="0 0 24 24" class="ico"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>แผน / ผลผลิต</span></button>
     <button data-view="ng"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg><span>NG / ซ่อม</span><b class="nav-badge" id="navNg" hidden>0</b></button>
     <button data-view="andon"><svg viewBox="0 0 24 24" class="ico"><path d="M6 18V11a6 6 0 1 1 12 0v7"/><path d="M4 18h16M12 2v2M3.5 6.5l1.5 1M20.5 6.5L19 7.5"/></svg><span>Andon / หยุดไลน์</span><b class="nav-badge alarm" id="navAndon" hidden>0</b></button>
+    <button data-view="history"><svg viewBox="0 0 24 24" class="ico"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg><span>วิเคราะห์ / ย้อนหลัง</span></button>
     <button data-view="report"><svg viewBox="0 0 24 24" class="ico"><path d="M6 3h9l4 4v14H6z"/><path d="M9 17v-3M12 17v-6M15 17v-4"/></svg><span>รายงาน</span></button>
     <button data-view="docs"><svg viewBox="0 0 24 24" class="ico"><path d="M3 6h7l2 2h9v11H3z"/></svg><span>เอกสาร</span></button>
     <button data-view="team"><svg viewBox="0 0 24 24" class="ico"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .8 3.2 2.6 3.7 5.2"/></svg><span>พนักงาน</span></button>
@@ -399,6 +400,8 @@
     </section>
 
     <!-- ============ REPORT ============ -->
+    <section id="view-history" class="view"><div id="hist"></div></section>
+
     <section id="view-report" class="view">
       <div class="line-head"><div><h1>รายงานประจำวัน <span class="en">Daily report</span></h1><p class="muted" id="repSub">-</p></div>
         <div class="row gap-s wrap no-print"><input type="date" id="repDate" class="input w-date"><button class="btn btn-ghost" id="repCsv">Export CSV</button><button class="btn btn-ghost" id="repShift">⬇ CSV สิ้นกะ</button><button class="btn btn-ghost" id="repPdf">📄 รายงาน PDF</button><button class="btn btn-primary" id="repPrint">พิมพ์ / PDF</button></div></div>
@@ -558,10 +561,11 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=16"></script>
-  <script src="assets/js/api.js?v=16"></script>
-  <script src="assets/js/report-pdf.js?v=16"></script>
-  <script src="assets/js/app.js?v=16"></script>
+  <script src="assets/js/config.js?v=17"></script>
+  <script src="assets/js/api.js?v=17"></script>
+  <script src="assets/js/report-pdf.js?v=17"></script>
+  <script src="assets/js/app.js?v=17"></script>
+  <script src="assets/js/history.js?v=17"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

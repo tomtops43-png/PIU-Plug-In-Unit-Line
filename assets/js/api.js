@@ -132,6 +132,16 @@
       const s = String(serial).trim().toUpperCase();
       return { ok: true, rows: this.db().trace.filter((r) => r.serial === s) };
     },
+    history(from, to) {
+      const db = this.db(), last = CFG.STATIONS[CFG.STATIONS.length - 1].code;
+      if (to < from) [from, to] = [to, from];
+      const inR = (d) => d >= from && d <= to;
+      const sec = (r) => { const d = r.ts ? new Date(r.ts) : null; const t = d && !isNaN(d) ? String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + ":" + String(d.getSeconds()).padStart(2, "0") : ""; return t && t.slice(0, 5) === r.time ? t : r.time + ":00"; };
+      const scans = db.trace.filter((r) => inR(r.date) && r.station === last).map((r) => [r.date, sec(r), r.model, r.result, Math.max(1, Number(r.qty) || 1), r.remark || "", r.name || "", r.serial]);
+      const downtime = db.downtime.filter((r) => inR(r.date)).map((r) => ({ id: r.id, date: r.date, start: r.start, end: r.end || "", minutes: r.minutes || 0, model: r.model || "", station: r.station, category: r.category, detail: r.detail, by: r.by, closedBy: r.closedBy || "" }));
+      const pm = {}; db.plan.filter((r) => inR(r.date)).forEach((r) => (pm[r.date + "|" + r.model] = { date: r.date, model: r.model, target: Number(r.target) || 0, perHour: Number(r.perHour) || 0, start: r.start, end: r.end }));
+      return { ok: true, from, to, today: ymd(), scans, downtime, plans: Object.values(pm) };
+    },
     exportRows(date, model) {
       const rows = this.db().trace.filter((r) => r.date === date && (!model || r.model === model))
         .map((r) => [r.date, r.time, r.shift || "", r.serial, r.model, r.station, r.result, r.empId, r.name, r.remark || "", "", r.qty || 1]);
@@ -380,7 +390,8 @@
           : action === "report" ? Demo.status(params.model, params.date, true)
           : action === "export" ? Demo.exportRows(params.date, params.model)
           : action === "trace" ? Demo.trace(params.serial)
-          : action === "users" ? Demo.users() : { ok: false, error: "unknown" };
+          : action === "users" ? Demo.users()
+          : action === "history" ? Demo.history(params.from, params.to) : { ok: false, error: "unknown" };
         if (!res.ok) throw Object.assign(new Error(res.error), { server: true });
       } else {
         res = await httpGet(Object.assign({ action }, params));
@@ -416,6 +427,7 @@
     trace: (serial) => read("trace", { serial }, false),
     report: (model, date) => read("report", { model, date }, "report." + model + "." + date),
     exportRows: (model, date) => read("export", { model, date }, false),
+    history: (from, to) => read("history", { from, to }, "history." + from + "." + to),
     ping: () => isDemo() ? Promise.resolve({ ok: true, demo: true }) : httpGet({ action: "ping" }),
     submit, flush, queue, ready,
     onQueue(fn) { listeners.add(fn); fn(queue().length); }
