@@ -102,7 +102,8 @@
     trace: ["OP", "LEADER", "QC", "ADMIN"], daily: ["OP", "LEADER", "QC", "ADMIN"],
     andon_open: ["OP", "LEADER", "QC", "ADMIN"], andon_close: ["OP", "LEADER", "QC", "ADMIN"],
     fp: ["QC", "LEADER", "ADMIN"], ng: ["LEADER", "QC", "ADMIN"], plan: ["LEADER", "ADMIN"],
-    report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"], user: ["ADMIN"], model: ["ADMIN"]
+    report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"], user: ["ADMIN"], model: ["ADMIN"],
+    exam: ["LEADER", "QC", "ADMIN"], exambank: ["ADMIN"]
   };
   function normRole(v) {
     const s = String(v || "").toUpperCase();
@@ -180,6 +181,11 @@
         if (x.resetPin) { const pins = LS.get(K.demoPins, {}); pins[x.empId] = ""; LS.set(K.demoPins, pins); }
         delete x.resetPin;
         return { ok: true, warnings: [], user: normUser(x) };
+      }
+      if ((job.kind === "exam" || job.kind === "exambank") && window.PIU_EXAM_DEMO) { // DEMO exam backend lives in exam.js
+        const actor = normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId)));
+        if (!can(actor, job.kind)) return { ok: false, error: job.kind === "exam" ? "บันทึกผลสอบได้เฉพาะ หัวหน้าไลน์ / QC / ผู้ดูแลระบบ" : "นำเข้าคลังข้อสอบได้เฉพาะผู้ดูแลระบบ" };
+        return window.PIU_EXAM_DEMO.submit(job);
       }
       if (job.kind === "model") { // DEMO: bind a barcode to a model in the sample Master
         const actor = normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId)));
@@ -413,7 +419,8 @@
           : action === "export" ? Demo.exportRows(params.date, params.model)
           : action === "trace" ? Demo.trace(params.serial)
           : action === "users" ? Demo.users()
-          : action === "history" ? Demo.history(params.from, params.to) : { ok: false, error: "unknown" };
+          : action === "history" ? Demo.history(params.from, params.to)
+          : window.PIU_EXAM_DEMO && window.PIU_EXAM_DEMO.read[action] ? window.PIU_EXAM_DEMO.read[action](params) : { ok: false, error: "unknown" };
         if (!res.ok) throw Object.assign(new Error(res.error), { server: true });
       } else {
         res = await httpGet(Object.assign({ action }, params));
@@ -450,6 +457,9 @@
     report: (model, date) => read("report", { model, date }, "report." + model + "." + date),
     exportRows: (model, date) => read("export", { model, date }, false),
     history: (from, to) => read("history", { from, to }, "history." + from + "." + to),
+    exam: () => read("exam", {}, "exam"),
+    skillMatrix: () => read("skillmatrix", {}, "skillmatrix"),
+    examResults: (empId, skill) => read("examresults", { empId: empId || "", skill: skill || "" }, "examresults." + (empId || "") + "." + (skill || "")),
     ping: () => isDemo() ? Promise.resolve({ ok: true, demo: true }) : httpGet({ action: "ping" }),
     submit, flush, queue, ready,
     onQueue(fn) { listeners.add(fn); fn(queue().length); }

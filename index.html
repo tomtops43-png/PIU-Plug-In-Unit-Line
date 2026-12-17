@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=18">
+  <link rel="stylesheet" href="assets/css/app.css?v=19">
 </head>
 <body>
   <!-- ============ LOGIN GATE (full screen until an employee logs in) ============ -->
@@ -167,6 +167,8 @@
     <button data-view="history"><svg viewBox="0 0 24 24" class="ico"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg><span>วิเคราะห์ / ย้อนหลัง</span></button>
     <button data-view="report"><svg viewBox="0 0 24 24" class="ico"><path d="M6 3h9l4 4v14H6z"/><path d="M9 17v-3M12 17v-6M15 17v-4"/></svg><span>รายงาน</span></button>
     <button data-view="docs"><svg viewBox="0 0 24 24" class="ico"><path d="M3 6h7l2 2h9v11H3z"/></svg><span>เอกสาร</span></button>
+    <button data-view="skill"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5l2.2 2.2L21 15"/></svg><span>Skill Matrix</span></button>
+    <button data-view="exam"><svg viewBox="0 0 24 24" class="ico"><path d="M7 3h10l3 3v15H4V3h3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>ข้อสอบ</span></button>
     <button data-view="team"><svg viewBox="0 0 24 24" class="ico"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .8 3.2 2.6 3.7 5.2"/></svg><span>พนักงาน</span></button>
   </nav>
 
@@ -434,6 +436,17 @@
       <div id="docGrid" class="doc-sections"></div>
     </section>
     <!-- ============ TEAM / SKILL MATRIX ============ -->
+    <section id="view-skill" class="view">
+      <div class="line-head"><div><h1>Skill Matrix <span class="en">ทักษะพนักงาน PIU</span></h1><p class="muted">Level ล่าสุดจากการสอบ (ข้อเขียน + ปฏิบัติ + แก้ปัญหา) · เป้าตามตำแหน่งจากชีต ExamConfig · รายชื่อจากเมนูพนักงาน</p></div>
+        <div class="row gap-s wrap"><button class="btn btn-primary" id="skmStart">+ จัดสอบ</button><button class="btn btn-ghost" id="skmReload">โหลดใหม่</button></div></div>
+      <div id="skm"></div>
+    </section>
+
+    <section id="view-exam" class="view">
+      <div class="line-head"><div><h1>ข้อสอบทักษะ <span class="en">Skill exam</span></h1><p class="muted">A ข้อเขียน + C แก้ปัญหา (ตรวจอัตโนมัติ) · B ภาคปฏิบัติตาม OWS (ผู้ประเมินให้คะแนน) · รูปหลักฐานทุกครั้ง · ผลขึ้น Skill Matrix ทันที</p></div></div>
+      <div id="exm"></div>
+    </section>
+
     <section id="view-team" class="view">
       <div class="line-head"><div><h1>พนักงานและสิทธิ์ <span class="en">Skill matrix</span></h1><p class="muted">จากชีต Users: Role กำหนดสิทธิ์ใช้งาน, Stations คือสถานีที่ผ่านการอบรม (พนักงานสแกนได้เฉพาะสถานีที่ผ่าน)</p></div>
         <div class="row gap-s wrap"><button class="btn btn-primary" id="teamAdd">+ เพิ่มพนักงาน</button><button class="btn btn-ghost" id="teamReload">โหลดใหม่</button></div></div>
@@ -549,6 +562,8 @@
         <div class="w-full"><label class="lbl">ชื่อ</label><input id="uName" class="input" required autocomplete="off"></div></div>
       <label class="lbl">Role</label>
       <div class="seg" id="uRole"><button type="button" data-r="OP">OP พนักงาน</button><button type="button" data-r="LEADER">LEADER</button><button type="button" data-r="QC">QC</button><button type="button" data-r="ADMIN">ADMIN</button></div>
+      <label class="lbl">ตำแหน่ง (ใช้กำหนดชุดข้อสอบและเป้าใน Skill Matrix)</label>
+      <div class="chips-pick" id="uPosition"></div>
       <label class="lbl">สถานีที่ผ่านการอบรม (ใช้กับ OP)</label>
       <div class="chips-pick" id="uStations"></div>
       <div class="row gap-s"><div class="w-full"><label class="lbl">วันที่อบรม</label><input id="uTrained" type="date" class="input"></div>
@@ -558,6 +573,9 @@
       <div class="row gap-s end"><button type="button" class="btn btn-ghost" id="userCancel">ยกเลิก</button><button class="btn btn-primary" type="submit" id="userSave">บันทึก</button></div>
     </form>
   </dialog>
+
+  <!-- ============ EXAM HISTORY ============ -->
+  <dialog id="examDlg" class="dlg dlg-wide"><div class="dlg-body" id="examDlgBody"></div></dialog>
 
   <!-- ============ CHANGE PIN ============ -->
   <dialog id="pinDlg" class="dlg">
@@ -574,11 +592,12 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=18"></script>
-  <script src="assets/js/api.js?v=18"></script>
-  <script src="assets/js/report-pdf.js?v=18"></script>
-  <script src="assets/js/app.js?v=18"></script>
-  <script src="assets/js/history.js?v=18"></script>
+  <script src="assets/js/config.js?v=19"></script>
+  <script src="assets/js/api.js?v=19"></script>
+  <script src="assets/js/report-pdf.js?v=19"></script>
+  <script src="assets/js/app.js?v=19"></script>
+  <script src="assets/js/history.js?v=19"></script>
+  <script src="assets/js/exam.js?v=19"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
