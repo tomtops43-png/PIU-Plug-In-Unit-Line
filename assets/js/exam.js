@@ -78,11 +78,13 @@
     renderMatrix();
   }
 
+  // ADMIN = ผู้สร้าง/ดูแลเว็บ ไม่ใช่พนักงานไลน์ จึงไม่อยู่ใน Skill Matrix และไม่เป็นผู้สอบ
+  const isAdmin = (u) => String((u && u.role) || "").toUpperCase() === "ADMIN";
   function matrixRows() {
     const d = X.sm, skills = skillsOf(d.config), pos = {};
     positionsOf(d.config).forEach((p) => (pos[p.key] = p));
     const q = X.q.trim().toLowerCase();
-    return (d.users || []).filter((u) => u.active !== false)
+    return (d.users || []).filter((u) => u.active !== false && !isAdmin(u))
       .filter((u) => X.pos === "ALL" || (u.position || "") === X.pos || (X.pos === "-" && !u.position))
       .filter((u) => !q || (u.empId + " " + u.name).toLowerCase().includes(q))
       .map((u) => {
@@ -198,7 +200,7 @@
     const root = $("#exm"), { API, S } = A(), d = X.data, set = settings(d);
     const skills = skillsOf(d.config), positions = positionsOf(d.config);
     const official = API.can(S.user, "exam");
-    if (!X.users) { try { X.users = ((await API.users()).users || []).filter((u) => u.active !== false); } catch (e) { X.users = []; } }
+    if (!X.users) { try { X.users = ((await API.users()).users || []).filter((u) => u.active !== false && !isAdmin(u)); } catch (e) { X.users = []; } }
     const pre = X.preset || {}; X.preset = null;
     const f = X.form = Object.assign({ empId: official ? "" : (S.user ? S.user.empId : ""), skill: "", model: (S.models[0] || {}).code || "", position: "" }, X.form || {}, pre.empId ? { empId: pre.empId } : {}, pre.skill ? { skill: pre.skill } : {});
     if (!official && S.user) f.empId = S.user.empId;
@@ -605,7 +607,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
   }
   const DK = { bank: "piu.demoExamBank", res: "piu.demoExamRes" };
   const demoBank = () => fromRows(A().API.LS.get(DK.bank, null) || DEMO_BANK);
-  const demoUsers = () => (window.PIU_DEMO.users || []).map((u) => Object.assign({ active: true }, A().API.normUser(u), { position: String(u.position || "").toUpperCase() }));
+  const demoUsers = () => (window.PIU_DEMO.users || []).filter((u) => String(u.role || "").toUpperCase() !== "ADMIN").map((u) => Object.assign({ active: true }, A().API.normUser(u), { position: String(u.position || "").toUpperCase() }));
   window.PIU_EXAM_DEMO = {
     read: {
       exam: () => demoBank(),

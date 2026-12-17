@@ -798,7 +798,7 @@ function rebuildSkillMatrix_() {
   var pos = {}; m.config.filter(function (r) { return r.type === 'POSITION'; }).forEach(function (p) { pos[p.key] = p; });
   var head = ['EmpID', 'Name', 'Position'].concat(skills.map(function (s) { return s.key; })).concat(['L3+', 'Gap', 'Updated']);
   var stamp = now_().iso;
-  var rows = m.users.filter(function (u) { return u.active !== false; }).map(function (u) {
+  var rows = m.users.filter(function (u) { return u.active !== false && String(u.role || '').toUpperCase() !== 'ADMIN'; }).map(function (u) {
     var lv = m.levels[u.empId] || {}, p = pos[u.position], need = p ? p.value.toUpperCase().split(/[,;\s]+/).filter(String) : [], gap = 0, l3 = 0;
     var cells = skills.map(function (s) {
       var x = lv[s.key], L = x && !x.expired ? x.level : null;
