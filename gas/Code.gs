@@ -710,6 +710,7 @@ function saveExam_(body) {
   var empId = String(cand.empId || '').trim();
   if (!empId) throw new Error('ต้องเลือกพนักงานที่สอบ');
   var data = examData_(), set = data.settings;
+  if (String(d.kind || '').toUpperCase() === 'B') return saveExamB_(body, d, cand, empId, data, set, t);
   var skill = String(d.skill || '');
   if (!data.config.some(function (r) { return r.type === 'SKILL' && r.key === skill; })) throw new Error('ไม่รู้จักทักษะ ' + skill + ' (ดูชีต ExamConfig)');
   // re-grade the written parts from the bank so the score cannot be changed on the tablet
@@ -748,11 +749,49 @@ function saveExam_(body) {
   var sh = sheet_('ExamResult');
   ensureCol_(sh, 'Kind');
   sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
-  if (kind !== 'W') closeQueue_(empId, skill);
+  if (kind !== 'W') closeQueue_(empId, [skill], '');
   var combined = null;
   try { combined = (latestLevels_(set, data)[empId] || {})[skill] || null; } catch (e) { /* ignore */ }
   try { rebuildSkillMatrix_(); } catch (e) { /* the result is saved; the matrix sheet is rebuilt next time */ }
   return { ok: true, warnings: [], examId: examId, scoreA: a, scoreB: b, scoreC: c, total: lv.total, level: lv.level, ccFail: ccFail, photos: urls, kind: kind, combined: combined };
+}
+/**
+ * Practical exam = ONE session per model: the person assembles the whole unit while the assessor ticks the checklist
+ * (items of every skill, grouped by station). The result is split per skill: one ExamResult row (Kind B, ScoreB) per skill
+ * that had items rated OK/NG, so each skill's practical score in the Skill Matrix is updated by the same session.
+ */
+function saveExamB_(body, d, cand, empId, data, set, t) {
+  var byP = {}; data.practical.forEach(function (p) { byP[p.pid] = p; });
+  var per = {};
+  (d.practical || []).forEach(function (x) {
+    var p = byP[x.pid]; if (!p || !x.res || x.res === 'NA') return;
+    var e = per[p.skill] = per[p.skill] || { got: 0, max: 0, cc: [] };
+    e.max += p.pts; if (x.res === 'OK') e.got += p.pts; else if (p.cc) e.cc.push(p.pid);
+  });
+  var skills = Object.keys(per);
+  if (!skills.length) throw new Error('ยังไม่ได้ประเมินข้อใดเลย');
+  var photos = (d.photos || []).filter(function (x) { return /^data:image\//.test(String(x)); });
+  if (photos.length < (Number(set.PHOTO_MIN) || 0)) throw new Error('ต้องมีรูปหลักฐานอย่างน้อย ' + set.PHOTO_MIN + ' รูป');
+  var baseId = 'EXB' + t.date.replace(/-/g, '') + '-' + empId + '-' + String(body.clientId).slice(0, 4).toUpperCase();
+  var urls = photos.map(function (src, i) { return saveExamPhoto_(src, baseId + '_' + (i + 1) + '.jpg'); });
+  var sh = sheet_('ExamResult'); ensureCol_(sh, 'Kind');
+  var out = [];
+  skills.forEach(function (sk) {
+    var e = per[sk], b = Math.round(10 * e.got / e.max * set.B_MAX) / 10;
+    var lv = examLevel_({ a: null, b: b, c: null }, set, !!d.taught, e.cc.length > 0);
+    var items = (d.practical || []).filter(function (x) { return byP[x.pid] && byP[x.pid].skill === sk; });
+    var detail = JSON.stringify({ b: items.map(function (x) { return [x.pid, x.res, x.note || '']; }), trainee: d.trainee || '' }).slice(0, 45000);
+    var row = [t.iso, t.date, t.time, baseId + '-' + sk, empId, str_(cand.name), str_(cand.position).toUpperCase(), sk, str_(d.model), '', b, '', lv.total, lv.level,
+               e.cc.join(', '), d.taught ? 'Y' : '', str_(d.empId), str_(d.name), urls.join(' '), detail, str_(d.note), body.clientId, 'B'];
+    sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
+    out.push({ skill: sk, b: b, ccFail: e.cc });
+  });
+  closeQueue_(empId, skills, str_(d.model));
+  var lvAll = {};
+  try { lvAll = latestLevels_(set, data)[empId] || {}; } catch (e) { /* ignore */ }
+  out.forEach(function (o) { o.combined = lvAll[o.skill] || null; });
+  try { rebuildSkillMatrix_(); } catch (e) { /* the result is saved; the matrix sheet is rebuilt next time */ }
+  return { ok: true, warnings: [], kind: 'B', examId: baseId, skills: out, photos: urls };
 }
 function examFolder_() {
   var props = PropertiesService.getScriptProperties(), id = props.getProperty('EXAM_FOLDER_ID');
@@ -843,17 +882,21 @@ function saveExamQueue_(body) {
     return { ok: true, warnings: [] };
   }
   var cand = d.cand || {}, empId = String(cand.empId || '').trim(), skill = String(d.skill || '').trim();
-  if (!empId || !skill) throw new Error('ต้องเลือกพนักงานและทักษะ');
-  var id = 'Q' + t.date.replace(/-/g, '') + '-' + empId + '-' + skill;
+  if (!empId || (!skill && !d.model)) throw new Error('ต้องเลือกพนักงานและรุ่น (หรือทักษะ)');
+  var id = 'Q' + t.date.replace(/-/g, '') + '-' + empId + '-' + (skill || String(d.model).slice(0, 6)) + '-' + String(body.clientId).slice(0, 3);
   var row = [t.iso, id, empId, str_(cand.name), str_(cand.position).toUpperCase(), skill, str_(d.model), str_(d.due), 'WAIT', str_(d.name), str_(d.note), body.clientId];
   sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
   return { ok: true, warnings: [], queueId: id };
 }
-function closeQueue_(empId, skill) {
+function closeQueue_(empId, skills, model) {
   var sh = sheet_('ExamQueue'), v = sh.getDataRange().getValues();
   if (v.length < 2) return;
-  var h = v[0].map(String), ei = h.indexOf('EmpID'), ki = h.indexOf('Skill'), si = h.indexOf('Status');
-  for (var i = 1; i < v.length; i++) if (String(v[i][ei]) === empId && String(v[i][ki]) === skill && String(v[i][si]).toUpperCase() === 'WAIT') sh.getRange(i + 1, si + 1).setValue('DONE');
+  var h = v[0].map(String), ei = h.indexOf('EmpID'), ki = h.indexOf('Skill'), si = h.indexOf('Status'), mi = h.indexOf('Model');
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][ei]) !== empId || String(v[i][si]).toUpperCase() !== 'WAIT') continue;
+    var sk = String(v[i][ki] || ''), mo = String(v[i][mi] || '');
+    if ((!sk || skills.indexOf(sk) >= 0) && (!mo || !model || mo === model)) sh.getRange(i + 1, si + 1).setValue('DONE');
+  }
 }
 function ensureCol_(sh, name) {
   var n = Math.max(1, sh.getLastColumn()), have = sh.getRange(1, 1, 1, n).getValues()[0].map(String);

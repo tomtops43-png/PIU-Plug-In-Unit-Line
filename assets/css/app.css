@@ -955,6 +955,7 @@ table.skm tfoot td.cov.ok { color: var(--ok); } table.skm tfoot td.cov.warn { co
 .exb-group { margin-bottom: 12px; }
 .exb { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .exb-t b { font-weight: 600; }
+.exb-sk { margin-left: 6px; font-size: 11px; font-weight: 700; color: #2563eb; background: #e8f0ff; border-radius: 6px; padding: 1px 6px; }
 .exb .exb-n { grid-column: 1 / -1; }
 .exb.r-OK .exb-r button.active { background: var(--ok); color: #fff; }
 .exb.r-NG .exb-r button.active { background: var(--ng); color: #fff; }
