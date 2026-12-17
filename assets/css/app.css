@@ -346,12 +346,12 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
 
 /* ---------- main menu ---------- */
 .mainnav {
-  position: sticky; top: 67px; z-index: 19; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  position: relative; z-index: 19; display: flex; gap: 6px; flex-wrap: wrap; /* เมนูตัดบรรทัดเอง เห็นครบทุกปุ่ม เพิ่มเมนูกี่อันก็ได้ */
   padding: 10px 20px; max-width: 1400px; margin: 0 auto;
 }
 .mainnav::-webkit-scrollbar, .tabs::-webkit-scrollbar { display: none; }
 .mainnav button {
-  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 16px; border-radius: 12px; white-space: nowrap;
+  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 13px; border-radius: 12px; white-space: nowrap;
   border: 1px solid var(--line); background: var(--panel); color: var(--muted); font: 600 15px var(--font); cursor: pointer; backdrop-filter: blur(10px);
 }
 .mainnav button.active { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 8px 22px -10px var(--accent-glow); }
@@ -498,6 +498,7 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
   .model-btn { min-width: 0; flex: 1; }
 }
 @media (max-width: 640px) {
+  .mainnav { position: sticky; top: 67px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .mainnav button span { display: none; }
   .mainnav button.active span { display: inline; }
 }
