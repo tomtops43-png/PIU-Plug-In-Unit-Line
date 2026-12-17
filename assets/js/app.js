@@ -453,6 +453,7 @@
     else if (S.view === "docs") renderDocs();
     else if (S.view === "team") loadTeam();
     else if (S.view === "history" && window.PIU_HIST) window.PIU_HIST.show();
+    else if ((S.view === "skill" || S.view === "exam") && window.PIU_EXAM) window.PIU_EXAM.show(S.view);
   }
 
   // ---------- pareto helper ----------
@@ -1127,7 +1128,7 @@
   function openUserDlg(u) {
     const first = !(S.team || []).length;
     if (!first && !requireUser(() => openUserDlg(u), "user")) return;
-    userEdit = u ? API.normUser(u) : { empId: "", name: "", role: first ? "ADMIN" : "OP", stations: ["ALL"], trainedDate: "", active: true };
+    userEdit = u ? API.normUser(u) : { empId: "", name: "", role: first ? "ADMIN" : "OP", stations: ["ALL"], trainedDate: "", active: true, position: "" };
     $("#userDlgTitle").textContent = u ? "แก้ไขพนักงาน" : first ? "สร้างผู้ดูแลระบบคนแรก" : "เพิ่มพนักงาน";
     $("#uId").value = userEdit.empId; $("#uId").readOnly = !!u; $("#uName").value = userEdit.name || "";
     $("#uTrained").value = String(userEdit.trainedDate || "").slice(0, 10);
@@ -1140,6 +1141,11 @@
     const first = !(S.team || []).length;
     $$("#uRole button").forEach((b) => { b.classList.toggle("active", b.dataset.r === userEdit.role); b.disabled = first && b.dataset.r !== "ADMIN"; });
     $$("#uActive button").forEach((b) => b.classList.toggle("active", (b.dataset.a === "Y") === (userEdit.active !== false)));
+    const pos = (window.PIU_EXAM && window.PIU_EXAM.positions()) || [];
+    const posList = pos.length ? pos.map((p) => ({ key: p.key, name: p.name })) : [{ key: "OP", name: "พนักงานประกอบ" }, { key: "TECH", name: "ช่างเทคนิคไฟฟ้า" }, { key: "QC", name: "QC" }, { key: "LEADER", name: "หัวหน้าไลน์" }];
+    if (userEdit.position && !posList.some((p) => p.key === userEdit.position)) posList.push({ key: userEdit.position, name: userEdit.position });
+    $("#uPosition").innerHTML = `<button type="button" data-pos="" class="${!userEdit.position ? "on" : ""}">ไม่ระบุ</button>` +
+      posList.map((p) => `<button type="button" data-pos="${esc(p.key)}" class="${userEdit.position === p.key ? "on" : ""}">${esc(p.name)}</button>`).join("");
     const all = userEdit.stations.includes("ALL");
     $("#uStations").innerHTML = `<button type="button" data-st="ALL" class="${all ? "on" : ""}">ทุกสถานี</button>` +
       S.stations.map((x) => `<button type="button" data-st="${esc(x.code)}" class="${!all && userEdit.stations.includes(x.code) ? "on" : ""}">${esc(x.code)}</button>`).join("");
@@ -1147,7 +1153,7 @@
   async function saveUser(e) {
     e.preventDefault();
     const x = { empId: $("#uId").value.trim(), name: $("#uName").value.trim(), role: userEdit.role, stations: userEdit.stations.length ? userEdit.stations : ["ALL"],
-                trainedDate: $("#uTrained").value, active: userEdit.active !== false, resetPin: !!userEdit.empId && $("#uResetPin").checked };
+                trainedDate: $("#uTrained").value, active: userEdit.active !== false, resetPin: !!userEdit.empId && $("#uResetPin").checked, position: userEdit.position || "" };
     if (!x.empId || !x.name) return;
     if (!userEdit.empId && (S.team || []).some((t) => String(t.empId) === x.empId)) { $("#userErr").textContent = "รหัสนี้มีอยู่แล้ว แตะที่แถวในตารางเพื่อแก้ไข"; $("#userErr").hidden = false; return; }
     $("#userSave").disabled = true;
@@ -1156,6 +1162,7 @@
       $("#userDlg").close(); toast("บันทึก " + x.name + " แล้ว", "ok");
       if (S.user && S.user.empId === x.empId) { S.user = API.normUser(Object.assign({}, S.user, x)); LS.set("piu.user", S.user); renderUser(); }
       await loadTeam(true);
+      if (window.PIU_EXAM) window.PIU_EXAM.reload();
       if (x.resetPin) toast("รีเซ็ตรหัสผ่าน " + x.name + " แล้ว ให้ตั้งใหม่ตอนเข้าสู่ระบบ", "ok");
       if (!S.user && x.role === "ADMIN") { $("#gateFirstBox").hidden = true; $("#gateId").value = x.empId; $("#gatePin").focus(); toast("สร้าง ADMIN แล้ว กดเข้าสู่ระบบเพื่อตั้งรหัสผ่าน", "ok"); }
     } catch (err) { $("#userErr").textContent = err.message; $("#userErr").hidden = false; }
@@ -1395,6 +1402,7 @@
     $("#userCancel").onclick = () => $("#userDlg").close();
     $("#uRole").addEventListener("click", (e) => { const b = e.target.closest("[data-r]"); if (!b || b.disabled) return; userEdit.role = b.dataset.r; renderUserDlg(); });
     $("#uActive").addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (!b) return; userEdit.active = b.dataset.a === "Y"; renderUserDlg(); });
+    $("#uPosition").addEventListener("click", (e) => { const b = e.target.closest("[data-pos]"); if (!b) return; userEdit.position = b.dataset.pos; renderUserDlg(); });
     $("#uStations").addEventListener("click", (e) => {
       const b = e.target.closest("[data-st]"); if (!b) return;
       const st = b.dataset.st;
@@ -1471,6 +1479,6 @@
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   }
   // internals for the history / analytics page (history.js)
-  window.PIU_APP = { S, CFG, API, modelObj, shiftWindows, oeeCalc, toMin, toast, exportPdfReport };
+  window.PIU_APP = { S, CFG, API, modelObj, shiftWindows, oeeCalc, toMin, toast, exportPdfReport, setView, requireUser };
   init();
 })();
