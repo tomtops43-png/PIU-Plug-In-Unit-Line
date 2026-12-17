@@ -103,7 +103,7 @@
     andon_open: ["OP", "LEADER", "QC", "ADMIN"], andon_close: ["OP", "LEADER", "QC", "ADMIN"],
     fp: ["QC", "LEADER", "ADMIN"], ng: ["LEADER", "QC", "ADMIN"], plan: ["LEADER", "ADMIN"],
     report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"], user: ["ADMIN"], model: ["ADMIN"],
-    exam: ["LEADER", "QC", "ADMIN"], exambank: ["ADMIN"]
+    exam: ["LEADER", "QC", "ADMIN"], examq: ["LEADER", "QC", "ADMIN"], exambank: ["ADMIN"]
   };
   function normRole(v) {
     const s = String(v || "").toUpperCase();
@@ -182,7 +182,7 @@
         delete x.resetPin;
         return { ok: true, warnings: [], user: normUser(x) };
       }
-      if ((job.kind === "exam" || job.kind === "exambank") && window.PIU_EXAM_DEMO) { // DEMO exam backend lives in exam.js
+      if ((job.kind === "exam" || job.kind === "examq" || job.kind === "exambank") && window.PIU_EXAM_DEMO) { // DEMO exam backend lives in exam.js
         const actor = normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId)));
         if (!can(actor, job.kind)) return { ok: false, error: job.kind === "exam" ? "บันทึกผลสอบได้เฉพาะ หัวหน้าไลน์ / QC / ผู้ดูแลระบบ" : "นำเข้าคลังข้อสอบได้เฉพาะผู้ดูแลระบบ" };
         return window.PIU_EXAM_DEMO.submit(job);
@@ -460,6 +460,7 @@
     exam: () => read("exam", {}, "exam"),
     skillMatrix: () => read("skillmatrix", {}, "skillmatrix"),
     examResults: (empId, skill) => read("examresults", { empId: empId || "", skill: skill || "" }, "examresults." + (empId || "") + "." + (skill || "")),
+    examQueue: () => read("examqueue", {}, "examqueue"),
     ping: () => isDemo() ? Promise.resolve({ ok: true, demo: true }) : httpGet({ action: "ping" }),
     submit, flush, queue, ready,
     onQueue(fn) { listeners.add(fn); fn(queue().length); }

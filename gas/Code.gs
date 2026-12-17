@@ -11,8 +11,8 @@
  *
  * GET  ?action=ping|bootstrap|login|status|report|export|trace&token=...
  * POST {token, action:"submit", kind, clientId, createdAt, data}
- *      kind = daily | fp | trace | ng | plan | andon_open | andon_close | user | model | exam | exambank
- * Skill exams: GET ?action=exam (config + question bank), skillmatrix, examresults&empId=&skill=
+ *      kind = daily | fp | trace | ng | plan | andon_open | andon_close | user | model | exam | examq | exambank
+ * Skill exams: GET ?action=exam (config + question bank), skillmatrix, examresults&empId=&skill=, examqueue
  *              photos of each practical exam are saved in the Drive folder EXAM_FOLDER_ID (created if missing)
  */
 
@@ -32,7 +32,9 @@ var SHEETS = {
   ExamBank:     ['QID', 'Skill', 'Part', 'Positions', 'Model', 'Question', 'ChoiceA', 'ChoiceB', 'ChoiceC', 'ChoiceD', 'Answer', 'Points', 'CC', 'Image', 'Ref', 'Active'],
   ExamPractical:['PID', 'Skill', 'Positions', 'Model', 'Station', 'Item', 'Criteria', 'Points', 'CC', 'Active'],
   ExamResult:   ['Timestamp', 'Date', 'Time', 'ExamId', 'EmpID', 'Name', 'Position', 'Skill', 'Model', 'ScoreA', 'ScoreB', 'ScoreC', 'Total', 'Level',
-                 'CCFail', 'Taught', 'AssessorID', 'AssessorName', 'Photos', 'Detail', 'Note', 'ClientId']
+                 'CCFail', 'Taught', 'AssessorID', 'AssessorName', 'Photos', 'Detail', 'Note', 'ClientId', 'Kind'],
+  // practical-exam queue: people scheduled / waiting for the hands-on exam (Status WAIT | DONE | CANCEL)
+  ExamQueue:    ['Timestamp', 'QueueId', 'EmpID', 'Name', 'Position', 'Skill', 'Model', 'DueDate', 'Status', 'By', 'Note', 'ClientId']
 };
 
 var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07'];
@@ -57,6 +59,7 @@ function doGet(e) {
       case 'exam':      return json_(examData_());
       case 'skillmatrix': return json_(skillMatrix_());
       case 'examresults': return json_(examResults_(p.empId, p.skill));
+      case 'examqueue': return json_(examQueue_());
       default:          return json_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {
@@ -75,12 +78,12 @@ function doPost(e) {
     lock.waitLock(20000);
     var kind = body.kind;
     var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master',
-                   exam: 'ExamResult', exambank: 'ExamBank' };
+                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
     if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_,
-                 exam: saveExam_, exambank: saveExamBank_ };
+                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -519,7 +522,7 @@ var PERM = {
   trace: ['OP', 'LEADER', 'QC', 'ADMIN'], daily: ['OP', 'LEADER', 'QC', 'ADMIN'],
   andon_open: ['OP', 'LEADER', 'QC', 'ADMIN'], andon_close: ['OP', 'LEADER', 'QC', 'ADMIN'],
   fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], user: ['ADMIN'], model: ['ADMIN'],
-  exam: ['LEADER', 'QC', 'ADMIN'], exambank: ['ADMIN']
+  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], exambank: ['ADMIN']
 };
 var ROLE_TH = { OP: 'พนักงาน', LEADER: 'หัวหน้าไลน์', QC: 'QC', ADMIN: 'ผู้ดูแลระบบ' };
 function normRole_(v) {
@@ -723,27 +726,33 @@ function saveExam_(body) {
     });
     return max ? Math.round(10 * got / max * (part === 'A' ? set.A_MAX : set.C_MAX)) / 10 : null;
   };
-  var a = grade(d.answersA, 'A'), c = grade(d.answersC, 'C');
+  // kind: W = written exam (A + C, at a desk) | B = practical exam (hands-on at the station, assessor) | '' = old combined exam
+  var kind = String(d.kind || '').toUpperCase(); if (kind !== 'W' && kind !== 'B') kind = '';
+  var a = kind === 'B' ? null : grade(d.answersA, 'A'), c = kind === 'B' ? null : grade(d.answersC, 'C');
   var byP = {}; data.practical.forEach(function (p) { byP[p.pid] = p; });
   var bGot = 0, bMax = 0;
-  (d.practical || []).forEach(function (x) {
+  (kind === 'W' ? [] : (d.practical || [])).forEach(function (x) {
     var p = byP[x.pid]; if (!p || x.res === 'NA') return;
     bMax += p.pts; if (x.res === 'OK') bGot += p.pts; else if (p.cc) ccFail.push(p.pid);
   });
   var b = bMax ? Math.round(10 * bGot / bMax * set.B_MAX) / 10 : null;
-  var photos = (d.photos || []).filter(function (x) { return /^data:image\//.test(String(x)); });
-  if (photos.length < (Number(set.PHOTO_MIN) || 0)) throw new Error('ต้องมีรูปหลักฐานอย่างน้อย ' + set.PHOTO_MIN + ' รูป');
+  var photos = (kind === 'W' ? [] : (d.photos || [])).filter(function (x) { return /^data:image\//.test(String(x)); });
+  if (kind !== 'W' && photos.length < (Number(set.PHOTO_MIN) || 0)) throw new Error('ต้องมีรูปหลักฐานอย่างน้อย ' + set.PHOTO_MIN + ' รูป');
   var lv = examLevel_({ a: a, b: b, c: c }, set, !!d.taught, ccFail.length > 0);
-  var examId = 'EX' + t.date.replace(/-/g, '') + '-' + empId + '-' + skill + '-' + String(body.clientId).slice(0, 4).toUpperCase();
+  var examId = 'EX' + (kind || 'F') + t.date.replace(/-/g, '') + '-' + empId + '-' + skill + '-' + String(body.clientId).slice(0, 4).toUpperCase();
   var urls = photos.map(function (src, i) { return saveExamPhoto_(src, examId + '_' + (i + 1) + '.jpg'); });
   var detail = JSON.stringify({ a: (d.answersA || []).map(function (x) { return [x.qid, x.pick, x.ok ? 1 : 0]; }), c: (d.answersC || []).map(function (x) { return [x.qid, x.pick, x.ok ? 1 : 0]; }),
                                 b: (d.practical || []).map(function (x) { return [x.pid, x.res, x.note || '']; }), trainee: d.trainee || '' }).slice(0, 45000);
   var row = [t.iso, t.date, t.time, examId, empId, str_(cand.name), str_(cand.position).toUpperCase(), skill, str_(d.model), a == null ? '' : a, b == null ? '' : b, c == null ? '' : c,
-             lv.total, lv.level, ccFail.join(', '), d.taught ? 'Y' : '', str_(d.empId), str_(d.name), urls.join(' '), detail, str_(d.note), body.clientId];
+             lv.total, lv.level, ccFail.join(', '), d.taught ? 'Y' : '', str_(d.empId), str_(d.name), urls.join(' '), detail, str_(d.note), body.clientId, kind];
   var sh = sheet_('ExamResult');
+  ensureCol_(sh, 'Kind');
   sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
+  if (kind !== 'W') closeQueue_(empId, skill);
+  var combined = null;
+  try { combined = (latestLevels_(set, data)[empId] || {})[skill] || null; } catch (e) { /* ignore */ }
   try { rebuildSkillMatrix_(); } catch (e) { /* the result is saved; the matrix sheet is rebuilt next time */ }
-  return { ok: true, warnings: [], examId: examId, scoreA: a, scoreB: b, scoreC: c, total: lv.total, level: lv.level, ccFail: ccFail, photos: urls };
+  return { ok: true, warnings: [], examId: examId, scoreA: a, scoreB: b, scoreC: c, total: lv.total, level: lv.level, ccFail: ccFail, photos: urls, kind: kind, combined: combined };
 }
 function examFolder_() {
   var props = PropertiesService.getScriptProperties(), id = props.getProperty('EXAM_FOLDER_ID');
@@ -751,6 +760,22 @@ function examFolder_() {
   var f = DriveApp.createFolder('PIU Exam Evidence (หลักฐานการสอบ)');
   props.setProperty('EXAM_FOLDER_ID', f.getId());
   return f;
+}
+function examImgFolder_() {
+  var props = PropertiesService.getScriptProperties(), id = props.getProperty('EXAM_IMG_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* folder deleted: make a new one */ } }
+  var f = DriveApp.createFolder('PIU Exam Question Images (รูปประกอบข้อสอบ)');
+  props.setProperty('EXAM_IMG_FOLDER_ID', f.getId());
+  return f;
+}
+function saveExamImage_(dataUrl, name) {
+  var m = String(dataUrl).match(/^data:(image\/[\w+.-]+);base64,(.+)$/);
+  if (!m) return '';
+  var folder = examImgFolder_(), old = folder.getFilesByName(name);
+  while (old.hasNext()) old.next().setTrashed(true); // re-import replaces the picture of the same name
+  var f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], name));
+  try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* domain policy */ }
+  return f.getUrl();
 }
 function saveExamPhoto_(dataUrl, name) {
   var m = String(dataUrl).match(/^data:(image\/[\w+.-]+);base64,(.+)$/);
@@ -764,7 +789,7 @@ function examResultObj_(r) {
   return { ts: str_(r.Timestamp), date: fmtDate_(r.Date), time: fmtTime_(r.Time), examId: str_(r.ExamId), empId: str_(r.EmpID), name: str_(r.Name), position: str_(r.Position),
            skill: str_(r.Skill), model: str_(r.Model), a: r.ScoreA === '' ? null : Number(r.ScoreA), b: r.ScoreB === '' ? null : Number(r.ScoreB), c: r.ScoreC === '' ? null : Number(r.ScoreC),
            total: Number(r.Total) || 0, level: Number(r.Level) || 0, ccFail: str_(r.CCFail), taught: str_(r.Taught) === 'Y', assessorId: str_(r.AssessorID), assessor: str_(r.AssessorName),
-           photos: str_(r.Photos).split(/\s+/).filter(String), note: str_(r.Note) };
+           photos: str_(r.Photos).split(/\s+/).filter(String), note: str_(r.Note), kind: str_(r.Kind).toUpperCase() };
 }
 function examResults_(empId, skill) {
   empId = String(empId || '').trim(); skill = String(skill || '').trim();
@@ -773,23 +798,70 @@ function examResults_(empId, skill) {
   list.sort(function (a, b) { return b.ts.localeCompare(a.ts); });
   return { ok: true, results: list.slice(0, 500) };
 }
-function latestLevels_(set) {
-  var latest = {}, months = Number(set.VALID_MONTHS) || 0, today = now_().date;
+/**
+ * Level per person and skill from the latest WRITTEN result (A + C) and the latest PRACTICAL result (B).
+ * An old combined exam (no Kind) counts as both. When the skill has a practical checklist (or written questions)
+ * but that part has not been taken yet, pending = 'B' (or 'W') and no level is given yet.
+ */
+function latestLevels_(set, data) {
+  data = data || examData_();
+  var hasB = {}, hasW = {};
+  data.practical.forEach(function (p) { hasB[p.skill] = true; });
+  data.bank.forEach(function (q) { hasW[q.skill] = true; });
+  var months = Number(set.VALID_MONTHS) || 0, today = now_().date, latest = {};
   rows_('ExamResult').forEach(function (r) {
-    var o = examResultObj_(r), k = o.empId + '|' + o.skill;
-    if (!latest[k] || o.ts > latest[k].ts) latest[k] = o;
+    var o = examResultObj_(r), k = o.empId + '|' + o.skill, e = latest[k] = latest[k] || {};
+    var parts = o.kind === 'W' ? ['W'] : o.kind === 'B' ? ['B'] : ['W', 'B'];
+    parts.forEach(function (x) { if (!e[x] || o.ts > e[x].ts) e[x] = o; });
   });
   var out = {};
   Object.keys(latest).forEach(function (k) {
-    var o = latest[k], exp = '';
-    if (months && o.date) { var d = new Date(o.date + 'T00:00:00'); d.setMonth(d.getMonth() + months); exp = Utilities.formatDate(d, TZ, 'yyyy-MM-dd'); }
-    (out[o.empId] = out[o.empId] || {})[o.skill] = { level: o.level, total: o.total, date: o.date, examId: o.examId, expires: exp, expired: !!exp && exp < today, cc: !!o.ccFail };
+    var e = latest[k], w = e.W, b = e.B, any = w || b, sk = any.skill, pending = '';
+    if (!w && hasW[sk]) pending = 'W'; else if (!b && hasB[sk]) pending = 'B';
+    var a = w ? w.a : null, c = w ? w.c : null, bs = b ? b.b : null;
+    var cc = !!((w && w.ccFail) || (b && b.ccFail)), taught = !!(b && b.taught);
+    var lv = examLevel_({ a: a, b: bs, c: c }, set, taught, cc);
+    var date = [w && w.date, b && b.date].filter(String).sort()[0] || any.date, exp = '';
+    if (months && date) { var d = new Date(date + 'T00:00:00'); d.setMonth(d.getMonth() + months); exp = Utilities.formatDate(d, TZ, 'yyyy-MM-dd'); }
+    (out[any.empId] = out[any.empId] || {})[sk] = { level: lv.level, total: lv.total, date: date, examId: (b || w).examId, expires: exp, expired: !!exp && exp < today, cc: cc, pending: pending,
+      a: a, b: bs, c: c, wDate: w ? w.date : '', bDate: b ? b.date : '' };
   });
   return out;
 }
+/** Practical-exam queue: manual entries (WAIT) + who has passed the written part but not the practical part yet. */
+function examQueue_() {
+  var list = rows_('ExamQueue').filter(function (r) { return str_(r.Status).toUpperCase() === 'WAIT'; }).map(function (r) {
+    return { id: str_(r.QueueId), empId: str_(r.EmpID), name: str_(r.Name), position: str_(r.Position), skill: str_(r.Skill), model: str_(r.Model), due: fmtDate_(r.DueDate), by: str_(r.By), note: str_(r.Note) };
+  });
+  return { ok: true, queue: list };
+}
+function saveExamQueue_(body) {
+  var d = body.data || {}, t = when_(body.createdAt), sh = sheet_('ExamQueue');
+  if (d.action === 'cancel') {
+    var v = sh.getDataRange().getValues(), h = v[0].map(String), ci = h.indexOf('QueueId'), si = h.indexOf('Status');
+    for (var i = 1; i < v.length; i++) if (String(v[i][ci]) === String(d.queueId)) sh.getRange(i + 1, si + 1).setValue('CANCEL');
+    return { ok: true, warnings: [] };
+  }
+  var cand = d.cand || {}, empId = String(cand.empId || '').trim(), skill = String(d.skill || '').trim();
+  if (!empId || !skill) throw new Error('ต้องเลือกพนักงานและทักษะ');
+  var id = 'Q' + t.date.replace(/-/g, '') + '-' + empId + '-' + skill;
+  var row = [t.iso, id, empId, str_(cand.name), str_(cand.position).toUpperCase(), skill, str_(d.model), str_(d.due), 'WAIT', str_(d.name), str_(d.note), body.clientId];
+  sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
+  return { ok: true, warnings: [], queueId: id };
+}
+function closeQueue_(empId, skill) {
+  var sh = sheet_('ExamQueue'), v = sh.getDataRange().getValues();
+  if (v.length < 2) return;
+  var h = v[0].map(String), ei = h.indexOf('EmpID'), ki = h.indexOf('Skill'), si = h.indexOf('Status');
+  for (var i = 1; i < v.length; i++) if (String(v[i][ei]) === empId && String(v[i][ki]) === skill && String(v[i][si]).toUpperCase() === 'WAIT') sh.getRange(i + 1, si + 1).setValue('DONE');
+}
+function ensureCol_(sh, name) {
+  var n = Math.max(1, sh.getLastColumn()), have = sh.getRange(1, 1, 1, n).getValues()[0].map(String);
+  if (have.indexOf(name) < 0) sh.getRange(1, n + 1).setValue(name);
+}
 function skillMatrix_() {
   var cfg = examConfig_(), set = examSettings_(cfg);
-  return { ok: true, config: cfg, settings: set, users: users_().users, levels: latestLevels_(set) };
+  return { ok: true, config: cfg, settings: set, users: users_().users, levels: latestLevels_(set), queue: examQueue_().queue };
 }
 /** Writes the SkillMatrix sheet: one row per active user, latest level per skill, L3+ count and gap vs the position target. */
 function rebuildSkillMatrix_() {
@@ -801,10 +873,10 @@ function rebuildSkillMatrix_() {
   var rows = m.users.filter(function (u) { return u.active !== false && String(u.role || '').toUpperCase() !== 'ADMIN'; }).map(function (u) {
     var lv = m.levels[u.empId] || {}, p = pos[u.position], need = p ? p.value.toUpperCase().split(/[,;\s]+/).filter(String) : [], gap = 0, l3 = 0;
     var cells = skills.map(function (s) {
-      var x = lv[s.key], L = x && !x.expired ? x.level : null;
+      var x = lv[s.key], L = x && !x.expired && !x.pending ? x.level : null;
       if (L != null && L >= 3) l3++;
       if (need.indexOf(s.key) >= 0 && (L == null || L < (p.target || 0))) gap++;
-      return x ? 'L' + x.level + (x.expired ? ' (หมดอายุ)' : '') : '';
+      return x ? (x.pending ? (x.pending === 'B' ? 'รอปฏิบัติ' : 'รอข้อเขียน') : 'L' + x.level + (x.expired ? ' (หมดอายุ)' : '')) : '';
     });
     return [u.empId, u.name, u.position].concat(cells).concat([l3, gap, stamp]);
   });
@@ -825,7 +897,15 @@ function saveExamBank_(body) {
     if (rows.length) sh.getRange(2, 1, rows.length, h.length).setNumberFormat('@').setValues(rows.map(function (r) { return h.map(function (k) { return r[k] == null ? '' : String(r[k]); }); }));
     return rows.length;
   };
-  var n = { config: put('ExamConfig', d.config), bank: put('ExamBank', d.bank), practical: put('ExamPractical', d.practical) };
+  // question pictures: d.images = { "name.jpg": "data:image/jpeg;base64,..." }; bank rows name the picture in Image. Saved to Drive, never to the public repo.
+  var imgs = d.images || {}, imgDone = {}, nImg = 0;
+  (d.bank || []).forEach(function (q) {
+    var key = str_(q.Image);
+    if (!key || /^https?:/.test(key) || !imgs[key]) return;
+    if (!imgDone[key]) { imgDone[key] = saveExamImage_(imgs[key], key); nImg++; }
+    q.Image = imgDone[key];
+  });
+  var n = { images: nImg, config: put('ExamConfig', d.config), bank: put('ExamBank', d.bank), practical: put('ExamPractical', d.practical) };
   try { rebuildSkillMatrix_(); } catch (e) { /* ignore */ }
   return { ok: true, warnings: [], counts: n, version: str_(d.version) };
 }
@@ -866,7 +946,7 @@ function setupSheets() {
     sh.getRange(1, 1, 1, h.length).setFontWeight('bold').setBackground('#0b1426').setFontColor('#e8eefb');
     sh.setFrozenRows(1);
     // keep dates/times/codes as plain text so Sheets does not convert them
-    ['Date', 'Time', 'Step', 'EmpID', 'Serial', 'Rev', 'ClientId', 'Timestamp', 'Station', 'Start', 'End', 'Id', 'ExamId', 'AssessorID', 'QID', 'PID', 'Key', 'Value'].forEach(function (col) {
+    ['Date', 'Time', 'Step', 'EmpID', 'Serial', 'Rev', 'ClientId', 'Timestamp', 'Station', 'Start', 'End', 'Id', 'ExamId', 'AssessorID', 'QID', 'PID', 'Key', 'Value', 'QueueId', 'DueDate'].forEach(function (col) {
       var i = h.indexOf(col);
       if (i >= 0) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
     });
