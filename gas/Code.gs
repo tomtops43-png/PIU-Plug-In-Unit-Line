@@ -34,7 +34,9 @@ var SHEETS = {
   ExamResult:   ['Timestamp', 'Date', 'Time', 'ExamId', 'EmpID', 'Name', 'Position', 'Skill', 'Model', 'ScoreA', 'ScoreB', 'ScoreC', 'Total', 'Level',
                  'CCFail', 'Taught', 'AssessorID', 'AssessorName', 'Photos', 'Detail', 'Note', 'ClientId', 'Kind'],
   // practical-exam queue: people scheduled / waiting for the hands-on exam (Status WAIT | DONE | CANCEL)
-  ExamQueue:    ['Timestamp', 'QueueId', 'EmpID', 'Name', 'Position', 'Skill', 'Model', 'DueDate', 'Status', 'By', 'Note', 'ClientId']
+  ExamQueue:    ['Timestamp', 'QueueId', 'EmpID', 'Name', 'Position', 'Skill', 'Model', 'DueDate', 'Status', 'By', 'Note', 'ClientId'],
+  // which skills a position (Scope POS) or one person (Scope EMP) must take; latest row per Scope+Key wins; Skills '-' = none, 'RESET' = back to the default
+  SkillReq:     ['Timestamp', 'Scope', 'Key', 'Skills', 'By', 'ClientId']
 };
 
 var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07'];
@@ -78,12 +80,12 @@ function doPost(e) {
     lock.waitLock(20000);
     var kind = body.kind;
     var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master',
-                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue' };
+                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
     if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_,
-                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_ };
+                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -522,7 +524,7 @@ var PERM = {
   trace: ['OP', 'LEADER', 'QC', 'ADMIN'], daily: ['OP', 'LEADER', 'QC', 'ADMIN'],
   andon_open: ['OP', 'LEADER', 'QC', 'ADMIN'], andon_close: ['OP', 'LEADER', 'QC', 'ADMIN'],
   fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], user: ['ADMIN'], model: ['ADMIN'],
-  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], exambank: ['ADMIN']
+  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], exambank: ['ADMIN'], skillreq: ['LEADER', 'ADMIN']
 };
 var ROLE_TH = { OP: 'พนักงาน', LEADER: 'หัวหน้าไลน์', QC: 'QC', ADMIN: 'ผู้ดูแลระบบ' };
 function normRole_(v) {
@@ -687,7 +689,7 @@ function examData_() {
     return { pid: str_(r.PID), skill: str_(r.Skill), positions: str_(r.Positions), model: str_(r.Model), station: str_(r.Station), item: str_(r.Item),
              crit: str_(r.Criteria), pts: Number(r.Points) || 1, cc: str_(r.CC).toUpperCase() === 'Y' };
   });
-  return { ok: true, config: cfg, settings: examSettings_(cfg), bank: bank, practical: prac };
+  return { ok: true, config: cfg, settings: examSettings_(cfg), bank: bank, practical: prac, req: skillReq_() };
 }
 /** Level from the three part scores (same rule as assets/js/exam.js). parts missing from the bank are left out. */
 function examLevel_(sc, set, taught, ccFail) {
@@ -898,13 +900,40 @@ function closeQueue_(empId, skills, model) {
     if ((!sk || skills.indexOf(sk) >= 0) && (!mo || !model || mo === model)) sh.getRange(i + 1, si + 1).setValue('DONE');
   }
 }
+/** Skill requirements set from the web: { pos: {OP: ['P1',..]}, emp: {'DBB023': [..]} } (latest row wins; '-' = none required). */
+function skillReq_() {
+  var out = { pos: {}, emp: {} };
+  rows_('SkillReq').forEach(function (r) {
+    var scope = str_(r.Scope).toUpperCase(), key = str_(r.Key), sk = str_(r.Skills).toUpperCase(), m = scope === 'POS' ? out.pos : scope === 'EMP' ? out.emp : null;
+    if (!m || !key) return;
+    key = scope === 'POS' ? key.toUpperCase() : key;
+    if (sk === 'RESET' || sk === '') delete m[key]; else m[key] = sk === '-' ? [] : sk.split(/[,;\s]+/).filter(String);
+  });
+  return out;
+}
+/** Skills one person must take: personal setting > position setting from the web > ExamConfig POSITION.Value */
+function needFor_(req, posRow, empId, posKey) {
+  req = req || { pos: {}, emp: {} };
+  if (req.emp[empId]) return req.emp[empId];
+  if (req.pos[String(posKey || '').toUpperCase()]) return req.pos[String(posKey).toUpperCase()];
+  return posRow ? String(posRow.value || '').toUpperCase().split(/[,;\s]+/).filter(String) : [];
+}
+function saveSkillReq_(body) {
+  var d = body.data || {}, t = when_(body.createdAt), scope = String(d.scope || '').toUpperCase(), key = String(d.key || '').trim();
+  if ((scope !== 'POS' && scope !== 'EMP') || !key) throw new Error('เลือกตำแหน่งหรือพนักงานก่อน');
+  var skills = d.reset ? 'RESET' : (Array.isArray(d.skills) && d.skills.length ? d.skills.map(String).join(',') : '-');
+  var sh = sheet_('SkillReq'), row = [t.iso, scope, key, skills, str_(d.name), body.clientId];
+  sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
+  try { rebuildSkillMatrix_(); } catch (e) { /* ignore */ }
+  return { ok: true, warnings: [], req: skillReq_() };
+}
 function ensureCol_(sh, name) {
   var n = Math.max(1, sh.getLastColumn()), have = sh.getRange(1, 1, 1, n).getValues()[0].map(String);
   if (have.indexOf(name) < 0) sh.getRange(1, n + 1).setValue(name);
 }
 function skillMatrix_() {
   var cfg = examConfig_(), set = examSettings_(cfg);
-  return { ok: true, config: cfg, settings: set, users: users_().users, levels: latestLevels_(set), queue: examQueue_().queue };
+  return { ok: true, config: cfg, settings: set, users: users_().users, levels: latestLevels_(set), queue: examQueue_().queue, req: skillReq_() };
 }
 /** Writes the SkillMatrix sheet: one row per active user, latest level per skill, L3+ count and gap vs the position target. */
 function rebuildSkillMatrix_() {
@@ -914,11 +943,11 @@ function rebuildSkillMatrix_() {
   var head = ['EmpID', 'Name', 'Position'].concat(skills.map(function (s) { return s.key; })).concat(['L3+', 'Gap', 'Updated']);
   var stamp = now_().iso;
   var rows = m.users.filter(function (u) { return u.active !== false && String(u.role || '').toUpperCase() !== 'ADMIN'; }).map(function (u) {
-    var lv = m.levels[u.empId] || {}, p = pos[u.position], need = p ? p.value.toUpperCase().split(/[,;\s]+/).filter(String) : [], gap = 0, l3 = 0;
+    var lv = m.levels[u.empId] || {}, p = pos[u.position], need = needFor_(m.req, p, u.empId, u.position), gap = 0, l3 = 0;
     var cells = skills.map(function (s) {
       var x = lv[s.key], L = x && !x.expired && !x.pending ? x.level : null;
       if (L != null && L >= 3) l3++;
-      if (need.indexOf(s.key) >= 0 && (L == null || L < (p.target || 0))) gap++;
+      if (need.indexOf(s.key) >= 0 && (L == null || L < ((p && p.target) || 0))) gap++;
       return x ? (x.pending ? (x.pending === 'B' ? 'รอปฏิบัติ' : 'รอข้อเขียน') : 'L' + x.level + (x.expired ? ' (หมดอายุ)' : '')) : '';
     });
     return [u.empId, u.name, u.position].concat(cells).concat([l3, gap, stamp]);

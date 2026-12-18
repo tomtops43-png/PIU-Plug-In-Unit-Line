@@ -103,7 +103,7 @@
     andon_open: ["OP", "LEADER", "QC", "ADMIN"], andon_close: ["OP", "LEADER", "QC", "ADMIN"],
     fp: ["QC", "LEADER", "ADMIN"], ng: ["LEADER", "QC", "ADMIN"], plan: ["LEADER", "ADMIN"],
     report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"], user: ["ADMIN"], model: ["ADMIN"],
-    exam: ["LEADER", "QC", "ADMIN"], examq: ["LEADER", "QC", "ADMIN"], exambank: ["ADMIN"]
+    exam: ["LEADER", "QC", "ADMIN"], examq: ["LEADER", "QC", "ADMIN"], exambank: ["ADMIN"], skillreq: ["LEADER", "ADMIN"]
   };
   function normRole(v) {
     const s = String(v || "").toUpperCase();
@@ -182,9 +182,9 @@
         delete x.resetPin;
         return { ok: true, warnings: [], user: normUser(x) };
       }
-      if ((job.kind === "exam" || job.kind === "examq" || job.kind === "exambank") && window.PIU_EXAM_DEMO) { // DEMO exam backend lives in exam.js
+      if ((job.kind === "exam" || job.kind === "examq" || job.kind === "exambank" || job.kind === "skillreq") && window.PIU_EXAM_DEMO) { // DEMO exam backend lives in exam.js
         const actor = normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId)));
-        if (!can(actor, job.kind)) return { ok: false, error: job.kind === "exam" ? "บันทึกผลสอบได้เฉพาะ หัวหน้าไลน์ / QC / ผู้ดูแลระบบ" : "นำเข้าคลังข้อสอบได้เฉพาะผู้ดูแลระบบ" };
+        if (!can(actor, job.kind)) return { ok: false, error: job.kind === "exam" ? "บันทึกผลสอบได้เฉพาะ หัวหน้าไลน์ / QC / ผู้ดูแลระบบ" : job.kind === "skillreq" ? "ตั้งทักษะที่ต้องสอบได้เฉพาะ หัวหน้าไลน์ / ผู้ดูแลระบบ" : "นำเข้าคลังข้อสอบได้เฉพาะผู้ดูแลระบบ" };
         return window.PIU_EXAM_DEMO.submit(job);
       }
       if (job.kind === "model") { // DEMO: bind a barcode to a model in the sample Master
