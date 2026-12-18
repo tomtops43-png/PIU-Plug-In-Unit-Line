@@ -6,8 +6,10 @@
  *            NGLog, Downtime, Plan, ExamConfig, ExamBank, ExamPractical, ExamResult, SkillMatrix
  * Deploy   : Deploy > New deployment > Web app
  *            Execute as: Me   |   Who has access: Anyone
- * Security : every request must carry the token stored in
- *            Script Properties (key API_TOKEN). Run initToken() once.
+ * Security : no setup on new phones (2026-12-18). ping / bootstrap / login are open;
+ *            every other read needs a signed employee session (from login with PIN)
+ *            OR the device token (Script Properties API_TOKEN, old setup links still work).
+ *            Every write still needs the employee session (checkPermission_).
  *
  * GET  ?action=ping|bootstrap|login|status|report|export|trace&token=...
  * POST {token, action:"submit", kind, clientId, createdAt, data}
@@ -47,10 +49,10 @@ var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07'];
 function doGet(e) {
   try {
     var p = (e && e.parameter) || {};
-    checkToken_(p.token);
+    if (OPEN_GET[p.action] !== true) checkAccess_(p.token, p.session);
     switch (p.action) {
       case 'ping':      return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), time: now_().iso });
-      case 'bootstrap': return json_(bootstrap_());
+      case 'bootstrap': return json_(bootstrap_(tokenOk_(p.token) || sessionOk_(p.session)));
       case 'login':     return json_({ ok: false, error: 'อัปเดตหน้าเว็บเป็นเวอร์ชันล่าสุด (เข้าสู่ระบบต้องใช้รหัสผ่าน)' });
       case 'status':    return json_(status_(p.model));
       case 'report':    return json_(status_(p.model, p.date, true));
@@ -73,8 +75,9 @@ function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    checkToken_(body.token);
-    if (body.action === 'login') return json_(login_(body));
+    if (body.action === 'login') return json_(login_(body)); // open: the employee PIN is the check
+    // writes: checkPermission_ below checks the signed employee session for every kind
+    // (the first ADMIN on an empty Users sheet needs the device token instead)
     if (body.action !== 'submit') throw new Error('Unknown action');
     if (!body.clientId) throw new Error('Missing clientId');
     lock.waitLock(20000);
@@ -99,7 +102,8 @@ function doPost(e) {
 // =============================================================
 // Reads
 // =============================================================
-function bootstrap_() {
+/** Models + check items are open (the login screen needs them); document links only after login. */
+function bootstrap_(authed) {
   var master = rows_('Master')
     .filter(function (r) { return String(r.Active || 'Y').toUpperCase() !== 'N'; })
     .map(function (r) {
@@ -108,11 +112,11 @@ function bootstrap_() {
                min: r.Min === '' ? '' : Number(r.Min), max: r.Max === '' ? '' : Number(r.Max), unit: str_(r.Unit), note: str_(r.Note), active: str_(r.Active),
                ct: Number(r.CT) > 0 ? Number(r.CT) : '', packQty: Number(r.PackQty) >= 1 ? Math.floor(Number(r.PackQty)) : '', barcode: str_(r.Barcode).toUpperCase() };
     });
-  var docs = rows_('DocIndex').map(function (r) {
+  var docs = !authed ? [] : rows_('DocIndex').map(function (r) {
     return { model: str_(r.Model) || '*', station: str_(r.Station) || '*', lang: str_(r.Lang).toUpperCase(), docType: str_(r.DocType) || 'OWS',
              docNo: str_(r.DocNo), rev: str_(r.Rev), url: str_(r.Url), updatedAt: fmtDate_(r.UpdatedAt), active: str_(r.Active) };
   });
-  return { ok: true, master: master, docs: docs, serverTime: now_().iso };
+  return { ok: true, master: master, docs: docs, authed: !!authed, serverTime: now_().iso };
 }
 
 // ---------- login with PIN + signed session ----------
@@ -511,6 +515,19 @@ function evaluate_(m, value) {
 // =============================================================
 // Helpers
 // =============================================================
+var OPEN_GET = { ping: true, bootstrap: true, login: true };
+function tokenOk_(tok) {
+  var want = PropertiesService.getScriptProperties().getProperty('API_TOKEN');
+  return !!want && String(tok || '') === want;
+}
+/** A session made by login_ (signed with SESSION_SECRET) that has not expired. */
+function sessionOk_(session) {
+  var parts = String(session || '').split('.');
+  return parts.length === 3 && sign_(parts[0] + '.' + parts[1]) === parts[2] && Date.now() <= Number(parts[1]) && !!findUser_(parts[0]);
+}
+function checkAccess_(tok, session) {
+  if (!tokenOk_(tok) && !sessionOk_(session)) throw new Error('กรุณาเข้าสู่ระบบใหม่ (session หมดอายุหรือไม่ถูกต้อง)');
+}
 function checkToken_(tok) {
   var want = PropertiesService.getScriptProperties().getProperty('API_TOKEN');
   if (!want) throw new Error('ยังไม่ได้ตั้ง API_TOKEN (รัน initToken ใน Apps Script)');
@@ -564,6 +581,7 @@ function canStation_(u, station) {
 function checkPermission_(kind, data, body) {
   // first run: while the Users sheet is empty, anyone with the token may create the first ADMIN
   if (kind === 'user' && !rows_('Users').filter(function (r) { return str_(r.EmpID); }).length) {
+    if (!tokenOk_(body && body.token)) throw new Error('สร้างผู้ดูแลระบบคนแรกต้องใช้ Token (หน้า ตั้งค่า)');
     if (normRole_(data.user && data.user.role) !== 'ADMIN') throw new Error('ผู้ใช้คนแรกต้องเป็น ADMIN');
     return null;
   }
