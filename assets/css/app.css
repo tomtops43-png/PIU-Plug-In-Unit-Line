@@ -998,3 +998,10 @@ table.skm tfoot td.cov.ok { color: var(--ok); } table.skm tfoot td.cov.warn { co
 .skm-nm-edit:hover { text-decoration: underline; }
 .req-mark { font-style: normal; color: #2563eb; font-size: 11px; }
 #rqSkills button.on { background: #e8f0ff; border-color: #2563eb; box-shadow: 0 0 0 2px #2563eb33; }
+.exb-group .card-head { flex-wrap: wrap; gap: 8px; }
+.st-ph { align-items: center; flex-wrap: wrap; }
+.st-th { position: relative; display: inline-block; }
+.st-th img { height: 54px; border-radius: 8px; border: 1px solid var(--line-strong); display: block; }
+.st-th button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: #e11d48; color: #fff; font-size: 11px; cursor: pointer; }
+.st-cam { padding: 0 12px; }
+.st-cam.need { border-color: #e11d48; color: #e11d48; }
