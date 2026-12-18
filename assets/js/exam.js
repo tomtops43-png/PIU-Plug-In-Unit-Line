@@ -584,22 +584,40 @@
   }
 
   // ---------- practical (B)
+  // one evidence photo per station (ST.xx) that has any rated line; general lines (station ALL) need none
+  const stPhotos = (r) => (r.stPhotos = r.stPhotos || {});
+  const stationRated = (r, st) => r.prac.some((x) => { const p = pById(x.pid); return p && (p.station || "-") === st && (x.res === "OK" || x.res === "NG"); });
+  const stationsNeedPhoto = (r) => Array.from(new Set(r.prac.map((x) => (pById(x.pid) || {}).station).filter((st) => st && st !== "ALL"))).filter((st) => stationRated(r, st));
+  const stationsMissing = (r) => stationsNeedPhoto(r).filter((st) => !(stPhotos(r)[st] || []).length);
+  const allPhotos = (r) => [].concat(...Object.keys(stPhotos(r)).sort().map((k) => stPhotos(r)[k])).concat(r.photos);
   function practicalHtml(r) {
     const groups = {};
     r.prac.forEach((x, i) => { const p = pById(x.pid); if (!p) return; (groups[p.station || "-"] = groups[p.station || "-"] || []).push({ x, p, i }); });
     const done = r.prac.filter((x) => x.res).length;
-    return `<div class="ex-note">ส่วน B ภาคปฏิบัติ (ประกอบทั้งชิ้น): ให้พนักงานประกอบให้ดูตั้งแต่ต้นจนจบ ผู้ประเมินยืนดูแล้วกด OK / NG ตามสถานีที่เห็น (N/A = ไม่เกี่ยวกับงานนี้) · ถ่ายรูปได้ที่แต่ละข้อ · กด ⏸ พักไว้ทำต่อ ได้ถ้ายังประเมินไม่ครบ · หัวข้อ <i class="cc">CC</i> ถ้า NG Level จะไม่เกิน L${settings(X.data).CC_CAP}</div>
-      ${Object.keys(groups).map((st) => `<div class="card exb-group"><div class="card-head"><h3>${esc(st === "ALL" ? "ทุกสถานี / ทั่วไป" : st)}</h3></div>
+    return `<div class="ex-note">ส่วน B ภาคปฏิบัติ (ประกอบทั้งชิ้น): ให้พนักงานประกอบให้ดูตั้งแต่ต้นจนจบ ผู้ประเมินยืนดูแล้วกด OK / NG ตามสถานีที่เห็น (N/A = ไม่เกี่ยวกับงานนี้) · ถ่ายรูปหลักฐาน <b>1 รูปต่อสถานี</b> ที่หัวของแต่ละสถานี (ปุ่ม 📷) · กด ⏸ พักไว้ทำต่อ ได้ถ้ายังประเมินไม่ครบ · หัวข้อ <i class="cc">CC</i> ถ้า NG Level จะไม่เกิน L${settings(X.data).CC_CAP}</div>
+      ${Object.keys(groups).map((st) => `<div class="card exb-group"><div class="card-head"><h3>${esc(st === "ALL" ? "ทุกสถานี / ทั่วไป" : st)}</h3>${st === "ALL" ? "" : `<div class="row gap-s st-ph" data-st="${esc(st)}">${(stPhotos(r)[st] || []).map((u, k) => `<span class="st-th"><img src="${u}" alt="รูป ${esc(st)}"><button data-delph="${k}" title="ลบรูป">✕</button></span>`).join("")}<label class="exb-cam st-cam ${(stPhotos(r)[st] || []).length ? "has-ph" : "need"}"><input type="file" accept="image/*" capture="environment" hidden><span>📷</span><b>${(stPhotos(r)[st] || []).length ? "เพิ่มรูป" : "ถ่ายรูป " + esc(st)}</b></label></div>`}</div>
         ${groups[st].map(({ x, p, i }) => `<div class="exb ${x.res ? "r-" + x.res : ""}" data-i="${i}">
           <div class="exb-t"><b>${esc(p.item)}</b> ${p.cc ? `<i class="cc">CC</i>` : ""}<span class="exb-sk">${esc(Array.from(new Set(pidsOf(x).map((id) => (pById(id) || {}).skill).filter(Boolean))).join(" · "))}</span>${p.crit ? `<div class="muted small">เกณฑ์: ${esc(p.crit)}</div>` : ""}</div>
           <div class="exb-r seg">${["OK", "NG", "NA"].map((v) => `<button data-v="${v}" class="${x.res === v ? "active" : ""}">${v === "NA" ? "N/A" : v}</button>`).join("")}</div>
-          <label class="exb-cam" title="ถ่ายรูปหลักฐานข้อนี้"><input type="file" accept="image/*" capture="environment" hidden><span>📷</span><b>${x.ph ? x.ph : ""}</b></label>
           <input class="input exb-n" placeholder="หมายเหตุ (ถ้ามี)" value="${esc(x.note)}" ${x.res === "NG" ? "" : "hidden"}></div>`).join("")}</div>`).join("")}
-      <div class="ex-foot"><span class="muted">ประเมินแล้ว <b>${done}</b> / ${r.prac.length}</span>
-        <div class="row gap-s"><button class="btn btn-ghost" id="exAllOk">OK ที่เหลือทั้งหมด</button><button class="btn btn-ghost" id="exBack">◀ ย้อนกลับ</button><button class="btn btn-primary btn-lg" id="exNext" ${done < r.prac.length ? "disabled" : ""}>ถัดไป ▶</button></div></div>`;
+      <div class="ex-foot"><span class="muted">ประเมินแล้ว <b>${done}</b> / ${r.prac.length} <span id="exMiss" class="ng-t"></span></span>
+        <div class="row gap-s"><button class="btn btn-ghost" id="exAllOk">OK ที่เหลือทั้งหมด</button><button class="btn btn-ghost" id="exBack">◀ ย้อนกลับ</button><button class="btn btn-primary btn-lg" id="exNext" disabled>ถัดไป ▶</button></div></div>`;
   }
   function bindPractical(r) {
-    const upd = () => { const done = r.prac.filter((x) => x.res).length; $(".ex-foot b").textContent = done; $("#exNext").disabled = done < r.prac.length; };
+    const upd = () => {
+      const done = r.prac.filter((x) => x.res).length, miss = stationsMissing(r);
+      $(".ex-foot b").textContent = done; $("#exNext").disabled = done < r.prac.length || miss.length > 0;
+      $("#exMiss").textContent = done >= r.prac.length && miss.length ? "· ยังขาดรูป: " + miss.join(", ") : "";
+    };
+    $$(".st-ph").forEach((box) => {
+      const st = box.dataset.st;
+      $(".st-cam input", box).onchange = async (e) => {
+        const f = (e.target.files || [])[0]; e.target.value = ""; if (!f) return;
+        if (allPhotos(r).length >= MAXPH) { A().toast("รูปครบ " + MAXPH + " รูปแล้ว", "warn"); return; }
+        try { (stPhotos(r)[st] = stPhotos(r)[st] || []).push(await shrink(f)); saveRun(); renderStep(); } catch (err) { A().toast(err.message, "ng"); }
+      };
+      $$("[data-delph]", box).forEach((b) => (b.onclick = () => { stPhotos(r)[st].splice(Number(b.dataset.delph), 1); saveRun(); renderStep(); }));
+    });
     $$(".exb").forEach((row) => {
       const x = r.prac[Number(row.dataset.i)];
       $$("button[data-v]", row).forEach((b) => (b.onclick = () => {
@@ -608,12 +626,8 @@
         row.className = "exb r-" + x.res; $(".exb-n", row).hidden = x.res !== "NG"; upd();
       }));
       $(".exb-n", row).oninput = (e) => { x.note = e.target.value; saveRun(); };
-      $(".exb-cam input", row).onchange = async (e) => {
-        const f = (e.target.files || [])[0]; e.target.value = ""; if (!f) return;
-        if (r.photos.length >= MAXPH) { A().toast("รูปครบ " + MAXPH + " รูปแล้ว", "warn"); return; }
-        try { r.photos.push(await shrink(f)); x.ph = (x.ph || 0) + 1; saveRun(); $(".exb-cam b", row).textContent = x.ph; row.classList.add("has-ph"); } catch (err) { A().toast(err.message, "ng"); }
-      };
     });
+    upd();
     $("#exAllOk").onclick = () => { r.prac.forEach((x) => { if (!x.res) x.res = "OK"; }); saveRun(); renderStep(); };
     $("#exNext").onclick = () => go(1);
     $("#exBack").onclick = () => go(-1);
@@ -621,14 +635,14 @@
 
   // ---------- photo evidence
   function photoHtml(r) {
-    const min = Number(settings(X.data).PHOTO_MIN) || 0;
-    return `<div class="ex-note">ถ่ายรูปหลักฐานการสอบ (ใช้สำหรับ Audit): ชิ้นงานที่ทำ / พนักงานขณะปฏิบัติ / จุดตรวจสำคัญ อย่างน้อย <b>${min}</b> รูป</div>
+    const have = r.kind === "B" ? allPhotos(r).length - r.photos.length : 0, min = Math.max(0, (Number(settings(X.data).PHOTO_MIN) || 0) - have);
+    return `<div class="ex-note">${have ? `มีรูปประจำสถานี <b>${have}</b> รูปแล้ว · ` : ""}ถ่ายรูปหลักฐานเพิ่มได้ (ชิ้นงานที่ทำ / พนักงานขณะปฏิบัติ) ${min ? `อย่างน้อย <b>${min}</b> รูป` : "(ไม่บังคับ)"}</div>
       <div class="card"><div class="ex-photos">${r.photos.map((p, i) => `<div class="ex-ph"><img src="${p}" alt="รูปที่ ${i + 1}"><button data-del="${i}" title="ลบ">✕</button></div>`).join("")}
         <label class="ex-add"><input type="file" accept="image/*" capture="environment" multiple id="exPhotoIn" hidden><span>📷</span>ถ่าย / เลือกรูป</label></div>
         <label class="chk mt"><input type="checkbox" id="exTaught" ${r.taught ? "checked" : ""}> สอนงานทักษะนี้ให้ผู้อื่นได้แล้วอย่างน้อย 1 คน (ใช้ตัดสิน L4)</label>
         <input class="input" id="exTrainee" placeholder="ชื่อ / รหัส ผู้ที่ได้รับการสอน" value="${esc(r.trainee)}" ${r.taught ? "" : "hidden"}>
         <label class="lbl">หมายเหตุของผู้ประเมิน</label><textarea class="input" id="exNoteIn" rows="2">${esc(r.note)}</textarea></div>
-      <div class="ex-foot"><span class="muted">รูป <b>${r.photos.length}</b> / ขั้นต่ำ ${min}</span>
+      <div class="ex-foot"><span class="muted">รูปเพิ่มเติม <b>${r.photos.length}</b> / ขั้นต่ำ ${min}</span>
         <div class="row gap-s"><button class="btn btn-ghost" id="exBack">◀ ย้อนกลับ</button><button class="btn btn-primary btn-lg" id="exNext" ${r.photos.length < min ? "disabled" : ""}>ถัดไป ▶</button></div></div>`;
   }
   function shrink(file) {
@@ -719,7 +733,7 @@
         const res = await API.submit("exam", {
           empId: S.user.empId, name: S.user.name, candidate: r.cand, skill: r.skill, model: r.model === "ALL" ? "" : r.model,
           answersA: r.qa.map((x) => ({ qid: x.qid, pick: x.pick })), answersC: r.qc.map((x) => ({ qid: x.qid, pick: x.pick })),
-          kind: r.kind || "", practical: [].concat(...r.prac.map((x) => pidsOf(x).map((pid) => ({ pid, res: x.res, note: x.note })))), photos: r.photos, taught: r.taught, trainee: r.trainee, note: r.note
+          kind: r.kind || "", practical: [].concat(...r.prac.map((x) => pidsOf(x).map((pid) => ({ pid, res: x.res, note: x.note })))), photos: r.kind === "B" ? allPhotos(r) : r.photos, taught: r.taught, trainee: r.trainee, note: r.note
         });
         const local = scoreRun(r);
         if (r.kind === "B") r.saved = res.queued ? { queued: true, skills: [] } : { examId: res.examId, skills: res.skills || [], photosUrl: res.photos || [] };
