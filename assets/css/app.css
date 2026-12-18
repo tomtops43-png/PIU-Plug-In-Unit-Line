@@ -1005,3 +1005,20 @@ table.skm tfoot td.cov.ok { color: var(--ok); } table.skm tfoot td.cov.warn { co
 .st-th button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: #e11d48; color: #fff; font-size: 11px; cursor: pointer; }
 .st-cam { padding: 0 12px; }
 .st-cam.need { border-color: #e11d48; color: #e11d48; }
+
+/* ---------- pack page lock (PIN pad) ---------- */
+.pk-lock .dlg-body { text-align: center; justify-items: center; }
+.pk-lock .row { width: 100%; }
+.pkl-ico { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 12px 28px -12px var(--accent-glow); animation: pklPop .45s cubic-bezier(.2, 1.4, .4, 1); }
+.pkl-ico .ico { width: 32px; height: 32px; }
+.pkl-dots { display: flex; gap: 14px; justify-content: center; margin: 6px 0 2px; min-height: 22px; }
+.pkl-dots i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-strong); transition: background .15s, transform .15s, border-color .15s; }
+.pkl-dots i.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; transform: scale(1.12); }
+.pkl-dots.bad { animation: pklShake .4s; } .pkl-dots.bad i.on { background: var(--ng); }
+.pkl-input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.pkl-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: min(300px, 100%); margin: 4px 0; }
+.pkl-pad button { height: 62px; border-radius: 18px; border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--text); font: 700 26px var(--mono); cursor: pointer; transition: transform .08s, background .15s; }
+.pkl-pad button:active { transform: scale(.94); background: color-mix(in srgb, var(--accent-2) 14%, var(--panel-2)); }
+.pkl-pad .pkl-fn { font: 600 16px var(--font); color: var(--muted); }
+@keyframes pklShake { 20%, 60% { transform: translateX(-9px); } 40%, 80% { transform: translateX(9px); } }
+@keyframes pklPop { from { transform: scale(.5) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }

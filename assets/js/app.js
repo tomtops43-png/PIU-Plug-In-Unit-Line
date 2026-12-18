@@ -433,8 +433,56 @@
   const SC = Object.assign({ GAP_SEC: 10, MIN_LEN: 6, BLOCK_REPEAT: true }, CFG.SCAN || {});
 
   // ======================= main menu =======================
+  // ---------- pack page lock (CFG.PACK_PIN, once per app open) ----------
+  const packOk = () => !String(CFG.PACK_PIN || "") || sessionStorage.getItem("piu.packOk") === "1";
+  function openPackLock() {
+    const d = $("#packLockDlg"), inp = $("#pklInput");
+    inp.value = ""; $("#pklErr").hidden = true; drawPackDots();
+    if (!d.open) d.showModal();
+    setTimeout(() => $("#pklPad button").focus(), 60); // no soft keyboard on phones: the big pad is the keyboard
+  }
+  function drawPackDots(bad) {
+    const n = String(CFG.PACK_PIN || "").length || 4, v = $("#pklInput").value.length;
+    $("#pklDots").innerHTML = Array.from({ length: Math.max(n, v) }, (_, i) => `<i class="${i < v ? "on" : ""}"></i>`).join("");
+    $("#pklDots").classList.toggle("bad", !!bad);
+  }
+  function tryPackLock() {
+    const inp = $("#pklInput");
+    if (inp.value === String(CFG.PACK_PIN)) {
+      sessionStorage.setItem("piu.packOk", "1");
+      $("#packLockDlg").close(); setView("pack"); toast("เข้าหน้าสแกนแพ็คแล้ว", "ok");
+      return true;
+    }
+    if (inp.value.length >= String(CFG.PACK_PIN).length) {
+      $("#pklErr").hidden = false; drawPackDots(true);
+      try { if (navigator.vibrate) navigator.vibrate([60, 40, 60]); } catch (e) { /* iOS */ }
+      setTimeout(() => { inp.value = ""; drawPackDots(); }, 450);
+    }
+    return false;
+  }
+  function bindPackLock() {
+    const inp = $("#pklInput");
+    $("#packLockDlg").addEventListener("keydown", (e) => { // PC keyboard / number pad
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); if (inp.value.length < 12) inp.value += e.key; }
+      else if (e.key === "Backspace") { e.preventDefault(); inp.value = inp.value.slice(0, -1); }
+      else return;
+      $("#pklErr").hidden = true; drawPackDots();
+      if (inp.value.length === String(CFG.PACK_PIN).length) tryPackLock();
+    });
+    $("#pklPad").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-k]"); if (!b) return;
+      const k = b.dataset.k;
+      if (k === "C") inp.value = ""; else if (k === "B") inp.value = inp.value.slice(0, -1); else if (inp.value.length < 12) inp.value += k;
+      $("#pklErr").hidden = true; drawPackDots();
+      if (inp.value.length === String(CFG.PACK_PIN).length) tryPackLock();
+    });
+    $("#packLockForm").addEventListener("submit", (e) => { e.preventDefault(); if (!tryPackLock() && $("#pklErr").hidden) { $("#pklErr").hidden = false; drawPackDots(true); } });
+    $("#pklCancel").onclick = () => $("#packLockDlg").close();
+  }
+
   function setView(v) {
     if (v === "report" && !requireUser(() => setView("report"), "report")) return;
+    if (v === "pack" && !packOk()) { openPackLock(); return; }
     S.view = v; LS.set("piu.view", v);
     if (v === "pack") setTimeout(() => $("#pkInput").focus(), 80);
     $$("#mainNav button").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
@@ -1431,6 +1479,7 @@
     $("#pinBtn").onclick = openPin;
     $("#pinForm").addEventListener("submit", savePin);
     $("#pinCancel").onclick = () => $("#pinDlg").close();
+    bindPackLock();
     // typing another ID goes back to the normal PIN field
     ["gate", "login"].forEach((p) => $("#" + p + "Id").addEventListener("input", () => { if (!$("#" + p + "NewBox").hidden) resetLoginForm(p); }));
     document.addEventListener("click", (e) => {
