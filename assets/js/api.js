@@ -80,7 +80,9 @@
   // ---------------- network ----------------
   async function httpGet(params) {
     const u = new URL(apiUrl());
-    Object.entries(Object.assign({ token: token() }, params)).forEach(([k, v]) => u.searchParams.set(k, v == null ? "" : v));
+    const ses = getSession();
+    // reads carry the employee session too: a phone with no device token works right after login
+    Object.entries(Object.assign({ token: token(), session: ses && Date.now() < ses.exp ? ses.session : "" }, params)).forEach(([k, v]) => u.searchParams.set(k, v == null ? "" : v));
     const r = await fetch(u.toString(), { method: "GET", redirect: "follow" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json();

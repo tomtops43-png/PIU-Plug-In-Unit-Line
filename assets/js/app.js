@@ -1290,6 +1290,8 @@
     }
     renderUser();
     if (S.view === "team") loadTeam();
+    // data that needs a login (document links, status, reports) loads now
+    loadBootstrap().then(() => refreshStatus()).then(() => renderView()).catch(() => {});
     return {};
   }
   async function doLogin(e) {
