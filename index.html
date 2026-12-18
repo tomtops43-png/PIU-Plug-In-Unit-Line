@@ -17,8 +17,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=29">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=29">
+  <link rel="stylesheet" href="assets/css/app.css?v=30">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=30">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -150,9 +150,8 @@
             <li>ส่งลิงก์นั้นมาที่เครื่องนี้ (เช่นทาง LINE) แล้วเปิดลิงก์ 1 ครั้ง</li>
             <li>เสร็จแล้ว เข้าสู่ระบบด้วยรหัสพนักงานได้เลย ไม่ต้องตั้งค่าอีก</li>
           </ol>
-          <div class="row gap-s wrap center"><button class="btn btn-ghost" type="button" id="gateManual">ADMIN: ใส่ URL / Token เอง</button><button class="btn btn-ghost" type="button" id="gateDemoBtn">ดูตัวอย่าง (DEMO)</button></div>
+          <div class="row gap-s wrap center"><button class="btn btn-ghost" type="button" id="gateManual">ADMIN: ใส่ URL / Token เอง</button></div>
         </div>
-        <div id="gateDemo" class="muted gate-hint" hidden>โหมด DEMO: รหัส 1001 (พนักงาน) · 9001 (หัวหน้า) · 5001 (QC) · 9999 (Admin) รหัสผ่าน 1234</div>
         <div class="gate-foot">
           <span><span class="dot-ok"></span> <span id="gateNet">พร้อมใช้งาน</span></span>
           <button class="btn btn-ghost" type="button" id="gateSettings" hidden>ตั้งค่าการเชื่อมต่อ</button>
@@ -173,7 +172,6 @@
       </div>
     </div>
     <div class="top-actions">
-      <span id="demoBadge" class="pill pill-warn" hidden>DEMO</span>
       <button class="pill" id="netPill" title="สถานะเครือข่าย"><span class="dot"></span><span id="netText">ออนไลน์</span></button>
       <button class="pill" id="queuePill" title="รายการรอส่ง"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg><span id="queueCount">0</span></button>
       <button class="pill user-pill" id="userPill"><svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span id="userText">เข้าสู่ระบบ</span><b class="role-tag" id="userRole" hidden></b></button>
@@ -513,7 +511,6 @@
         <input id="setToken" class="input mono" type="password" placeholder="รหัสลับเดียวกับใน Script Properties">
         <button class="btn btn-primary" id="shareLink" type="button">📲 ส่งลิงก์ตั้งค่าเครื่องใหม่</button>
         <div class="muted s">เปิดลิงก์นี้บนมือถือ / แท็บเล็ตเครื่องใหม่ 1 ครั้ง เครื่องนั้นจะเชื่อมต่อระบบให้เอง · ส่งเฉพาะในกลุ่มทีมงาน เพราะในลิงก์มี Token</div>
-        <button class="btn btn-ghost" id="exitDemo" type="button" hidden>ออกจากโหมด DEMO</button>
       </div>
       <div id="apiLocked" class="banner warn" hidden>แก้ URL / Token ได้เฉพาะผู้ดูแลระบบ (ADMIN) <button class="btn btn-ghost" id="adminLogin" type="button">เข้าสู่ระบบ ADMIN</button></div>
       <label class="lbl">ธีม</label>
@@ -645,13 +642,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=29"></script>
-  <script src="assets/js/mobile.js?v=29"></script>
-  <script src="assets/js/api.js?v=29"></script>
-  <script src="assets/js/report-pdf.js?v=29"></script>
-  <script src="assets/js/app.js?v=29"></script>
-  <script src="assets/js/history.js?v=29"></script>
-  <script src="assets/js/exam.js?v=29"></script>
+  <script src="assets/js/config.js?v=30"></script>
+  <script src="assets/js/mobile.js?v=30"></script>
+  <script src="assets/js/api.js?v=30"></script>
+  <script src="assets/js/report-pdf.js?v=30"></script>
+  <script src="assets/js/app.js?v=30"></script>
+  <script src="assets/js/history.js?v=30"></script>
+  <script src="assets/js/exam.js?v=30"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
