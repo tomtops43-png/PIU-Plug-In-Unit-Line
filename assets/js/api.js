@@ -31,7 +31,11 @@
   const apiUrl = () => (LS.get(K.url, "") || CFG.API_URL || "").trim();
   const token = () => LS.get(K.token, "");
   // DEMO only when asked for (?demo=1 or Settings); a device that is not connected yet shows the setup screen instead
-  const demoOn = () => /[?&]demo=1\b/.test(location.search) || !!LS.get("piu.demo", false);
+  // DEMO mode is switched off for good (2026-12-18): the site only works with the real Apps Script.
+  // Clean up anything an old DEMO visit left on this device, and drop ?demo=1 from old links.
+  ["piu.demo", K.demo, K.demoPins].forEach((k) => LS.del(k));
+  if (/[?&]demo=1\b/.test(location.search)) { try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* ignore */ } }
+  const demoOn = () => false;
   const isDemo = () => !apiUrl() && demoOn();
   const needSetup = () => !apiUrl() && !demoOn();
   // one-tap setup link made on a connected device: <site>#connect=<base64 {u, t}>. The part after # never reaches any server.
