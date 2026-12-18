@@ -46,6 +46,15 @@
   const skillsOf = (cfg) => (cfg || []).filter((r) => r.type === "SKILL");
   const positionsOf = (cfg) => (cfg || []).filter((r) => r.type === "POSITION");
   const needList = (p) => (p ? String(p.value || "").toUpperCase().split(/[,;\s]+/).filter(Boolean) : []);
+  // skills a person must take: set for this person on the web > set for the position on the web > ExamConfig POSITION.Value
+  const reqOf = (d) => Object.assign({ pos: {}, emp: {} }, (d && d.req) || {});
+  function needFor(d, p, empId, posKey) {
+    const r = reqOf(d), pk = String(posKey || "").toUpperCase();
+    if (empId && r.emp[empId]) return r.emp[empId];
+    if (r.pos[pk]) return r.pos[pk];
+    return needList(p);
+  }
+  const needSource = (d, empId, posKey) => { const r = reqOf(d); return empId && r.emp[empId] ? "ตั้งเฉพาะคนนี้" : r.pos[String(posKey || "").toUpperCase()] ? "ตั้งตามตำแหน่ง (จากหน้าเว็บ)" : "ค่าตั้งต้นของตำแหน่ง (ชีต ExamConfig)"; };
   const lvChip = (L, extra) => L == null ? `<span class="lv lv-none">–</span>` : `<span class="lv lv-${L}${extra || ""}">L${L}</span>`;
   const driveId = (u) => { const m = /\/d\/([\w-]{20,})/.exec(u || "") || /[?&]id=([\w-]{20,})/.exec(u || ""); return m ? m[1] : ""; };
   const thumb = (u, w) => /^data:image\//.test(u) ? u : driveId(u) ? "https://drive.google.com/thumbnail?id=" + driveId(u) + "&sz=w" + (w || 480) : u;
@@ -88,12 +97,12 @@
       .filter((u) => X.pos === "ALL" || (u.position || "") === X.pos || (X.pos === "-" && !u.position))
       .filter((u) => !q || (u.empId + " " + u.name).toLowerCase().includes(q))
       .map((u) => {
-        const p = pos[u.position], need = needList(p), lv = (d.levels || {})[u.empId] || {};
+        const p = pos[u.position], need = needFor(d, p, u.empId, u.position), lv = (d.levels || {})[u.empId] || {};
         let l3 = 0, gap = 0, done = 0;
         const cells = skills.map((s) => {
           const x = lv[s.key], L = x && !x.expired && !x.pending ? x.level : null, req = need.includes(s.key);
           if (L != null && L >= 3) l3++;
-          const short = req && (L == null || L < (p.target || 0));
+          const short = req && (L == null || L < ((p && p.target) || 0));
           if (short) gap++; else if (req) done++;
           return { s, x, L, req, short };
         });
@@ -124,6 +133,7 @@
       <div class="skm-filter">
         <div class="h-quick"><button data-pos="ALL" class="${X.pos === "ALL" ? "on" : ""}">ทุกตำแหน่ง</button>${positions.map((p) => `<button data-pos="${esc(p.key)}" class="${X.pos === p.key ? "on" : ""}">${esc(p.name)}</button>`).join("")}<button data-pos="-" class="${X.pos === "-" ? "on" : ""}">ไม่ระบุ</button></div>
         <input class="input" id="skmQ" placeholder="ค้นหารหัส / ชื่อ" value="${esc(X.q)}">
+        ${API.can(S.user, "skillreq") ? `<button class="btn btn-ghost" id="skmReq">⚙ ตั้งทักษะที่ต้องสอบ</button>` : ""}
       </div>
       <div class="card skm-card"><div class="table-wrap skm-wrap"><table class="skm">
         <thead>
@@ -133,7 +143,7 @@
             <th class="sum-h" title="จำนวนทักษะที่ได้ L3 ขึ้นไป"><div class="vt">ทักษะ</div><small>L3+</small></th><th class="sum-h" title="ทักษะที่ตำแหน่งนี้ต้องผ่าน แต่ยังไม่ถึงเป้า"><div class="vt">ต้องสอบเพิ่ม</div><small>Gap</small></th></tr>
         </thead>
         <tbody>${rows.length ? rows.map((r) => `<tr>
-            <td class="sk-l sk-id mono">${esc(r.u.empId)}</td><td class="sk-l sk-nm">${esc(r.u.name)}</td><td class="sk-l sk-ps"><span class="pos-tag">${esc(r.u.position || "–")}</span>${r.p ? `<small>เป้า L${r.p.target}</small>` : ""}</td>
+            <td class="sk-l sk-id mono">${esc(r.u.empId)}</td><td class="sk-l sk-nm ${API.can(S.user, "skillreq") ? "skm-nm-edit" : ""}" data-req="${esc(r.u.empId)}" title="${API.can(S.user, "skillreq") ? "แตะเพื่อตั้งทักษะที่คนนี้ต้องสอบ" : ""}">${esc(r.u.name)}${r.need.length !== needList(r.p).length || r.need.some((k) => !needList(r.p).includes(k)) ? ` <i class="req-mark" title="ตั้งต่างจากค่าตั้งต้น">✎</i>` : ""}</td><td class="sk-l sk-ps"><span class="pos-tag">${esc(r.u.position || "–")}</span>${r.p ? `<small>เป้า L${r.p.target}</small>` : ""}</td>
             ${r.cells.map((c) => `<td class="skc ${c.req ? "req" : ""} ${c.short ? "short" : ""} ${c.x && c.x.expired ? "exp" : ""}" data-emp="${esc(r.u.empId)}" data-sk="${esc(c.s.key)}" title="${esc(c.s.key + " " + (c.s.nameTH || c.s.name))}${c.x ? esc(" · " + c.x.total + " คะแนน · " + c.x.date + (c.x.expired ? " (หมดอายุ)" : "")) : c.req ? " · ต้องสอบ" : ""}">
                 ${c.x && c.x.pending ? `<span class="lv lv-wait" title="${c.x.pending === "B" ? "สอบข้อเขียนแล้ว รอสอบปฏิบัติ" : "สอบปฏิบัติแล้ว รอสอบข้อเขียน"}">${c.x.pending === "B" ? "รอปฏิบัติ" : "รอข้อเขียน"}</span>` : c.x ? lvChip(c.x.level, c.x.expired ? " lv-exp" : "") + (c.x.cc ? `<i class="ccx" title="ผิดข้อ CC">!</i>` : "") : c.req ? `<span class="lv lv-need">สอบ</span>` : `<span class="lv lv-none">·</span>`}</td>`).join("")}
             <td class="sum-c"><b>${r.l3}</b></td><td class="sum-c ${r.gap ? "gap" : "nogap"}"><b>${r.gap}</b></td></tr>`).join("")
@@ -150,7 +160,47 @@
       </div>`;
     $$(".skm-filter [data-pos]", root).forEach((b) => (b.onclick = () => { X.pos = b.dataset.pos; renderMatrix(); }));
     const qi = $("#skmQ", root); qi.oninput = () => { X.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { renderMatrix(); const n = $("#skmQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+    const rq = $("#skmReq", root); if (rq) rq.onclick = () => openReqDlg("POS", X.pos !== "ALL" && X.pos !== "-" ? X.pos : (positions[0] || {}).key);
+    if (API.can(S.user, "skillreq")) $$("td[data-req]", root).forEach((td) => (td.onclick = () => openReqDlg("EMP", td.dataset.req)));
     $$("td.skc", root).forEach((td) => (td.onclick = () => openHistory(td.dataset.emp, td.dataset.sk)));
+  }
+
+
+  // ------------------------------------------------------------ choose which skills a position / a person must take (no sheet editing)
+  function openReqDlg(scope, key) {
+    const dlg = $("#examDlg"), body = $("#examDlgBody"), { API, S } = A(), d = X.sm;
+    const skills = skillsOf(d.config), positions = positionsOf(d.config);
+    const users = (d.users || []).filter((u) => u.active !== false && !isAdmin(u)).sort((a, b) => String(a.empId).localeCompare(String(b.empId)));
+    scope = scope === "EMP" ? "EMP" : "POS";
+    if (!key) key = scope === "POS" ? (positions[0] || {}).key : (users[0] || {}).empId;
+    const u = scope === "EMP" ? users.find((x) => String(x.empId) === String(key)) : null;
+    const posKey = scope === "POS" ? key : u ? u.position : "";
+    const p = positions.find((x) => x.key === posKey);
+    const cur = new Set(scope === "EMP" ? needFor(d, p, key, posKey) : needFor(d, p, "", posKey));
+    const src = scope === "EMP" ? needSource(d, key, posKey) : (reqOf(d).pos[String(posKey).toUpperCase()] ? "ตั้งตามตำแหน่ง (จากหน้าเว็บ)" : "ค่าตั้งต้น (ชีต ExamConfig)");
+    body.innerHTML = `<h2>⚙ ทักษะที่ต้องสอบ</h2>
+      <div class="seg" id="rqScope"><button data-v="POS" class="${scope === "POS" ? "active" : ""}">ตามตำแหน่ง</button><button data-v="EMP" class="${scope === "EMP" ? "active" : ""}">เฉพาะรายคน</button></div>
+      <select class="input mt" id="rqKey">${scope === "POS" ? positions.map((x) => `<option value="${esc(x.key)}" ${x.key === key ? "selected" : ""}>${esc(x.name)}</option>`).join("")
+        : users.map((x) => `<option value="${esc(x.empId)}" ${String(x.empId) === String(key) ? "selected" : ""}>${esc(x.empId + " · " + x.name + (x.position ? " (" + x.position + ")" : ""))}</option>`).join("")}</select>
+      <div class="muted small mt">ตอนนี้: <b id="rqSrc">${esc(src)}</b> · ${scope === "POS" ? "มีผลกับทุกคนในตำแหน่งนี้ (ยกเว้นคนที่ตั้งเฉพาะรายคน)" : "มีผลกับคนนี้คนเดียว"}</div>
+      <div class="ex-skills mt" id="rqSkills">${skills.map((s) => `<button data-v="${esc(s.key)}" class="${cur.has(s.key) ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(s.nameTH || s.name)}</span>${s.cc ? `<i class="cc">CC</i>` : ""}</button>`).join("")}</div>
+      <div class="muted small mt">แตะเพื่อเลือก / เอาออก · ที่เลือกจะขึ้น "สอบ" ในเมทริกซ์ และมีดาวในหน้าเลือกสอบ · ทักษะที่ไม่เลือกยังสอบได้ถ้าต้องการ</div>
+      <div class="row gap-s end mt wrap"><button class="btn btn-ghost" id="rqReset">ใช้ค่าตั้งต้น${scope === "EMP" ? "ตามตำแหน่ง" : ""}</button><button class="btn btn-ghost" id="rqClose">ปิด</button><button class="btn btn-primary" id="rqSave">บันทึก</button></div>`;
+    if (!dlg.open) dlg.showModal();
+    $$("#rqScope button", body).forEach((b) => (b.onclick = () => openReqDlg(b.dataset.v, "")));
+    $("#rqKey", body).onchange = (e) => openReqDlg(scope, e.target.value);
+    $$("#rqSkills button", body).forEach((b) => (b.onclick = () => b.classList.toggle("on")));
+    $("#rqClose", body).onclick = () => dlg.close();
+    const send = async (reset) => {
+      const picked = $$("#rqSkills button.on", body).map((b) => b.dataset.v);
+      try {
+        const r = await API.submit("skillreq", { empId: S.user.empId, name: S.user.name, scope, key, skills: picked, reset: !!reset });
+        A().toast(r.queued ? "ออฟไลน์: จะบันทึกเมื่อต่อเน็ตได้" : reset ? "กลับไปใช้ค่าตั้งต้นแล้ว" : "บันทึกแล้ว", r.queued ? "warn" : "ok");
+        dlg.close(); X.sm = null; X.data = null; await showMatrix(true);
+      } catch (e) { A().toast("บันทึกไม่ได้: " + e.message, "ng"); }
+    };
+    $("#rqSave", body).onclick = () => send(false);
+    $("#rqReset", body).onclick = () => send(true);
   }
 
   // ------------------------------------------------------------ history dialog (cell / result row)
@@ -225,8 +275,8 @@
   }
 
   // default skills for a practical session: what the position must pass + any pending, limited to skills that have checklist items for the model
-  function defBSkills(d, position, model, extra) {
-    const avail = bSkillsAvail(d, position, model), pos = positionsOf(d.config).find((x) => x.key === position), need = needList(pos);
+  function defBSkills(d, position, model, extra, empId) {
+    const avail = bSkillsAvail(d, position, model), pos = positionsOf(d.config).find((x) => x.key === position), need = needFor(d, pos, empId, position);
     const base = need.length ? avail.filter((k) => need.includes(k)) : avail.slice();
     (extra || []).forEach((k) => { if (avail.includes(k) && !base.includes(k)) base.push(k); });
     return base;
@@ -265,7 +315,7 @@
     if (pre.kind === "B" && official && cand && f.position) { if (!f.model || f.model === "ALL") f.model = (S.models[0] || {}).code || "ALL"; f.bskills = null; }
     const eqs = String(f.empQ || "").trim().toLowerCase();
     const empList = X.users.filter((u) => !eqs || (u.empId + " " + u.name).toLowerCase().includes(eqs) || String(u.empId) === String(f.empId)).slice().sort((x, y) => String(x.empId).localeCompare(String(y.empId)));
-    const need = needList(positions.find((p) => p.key === f.position));
+    const need = needFor(d, positions.find((p) => p.key === f.position), f.empId, f.position);
     // only the skills this position must pass are listed; the rest stay hidden unless the assessor asks
     const narrow = need.length > 0 && !f.showAll, vis = (k) => !narrow || need.includes(k);
     if (f.skill && !vis(f.skill)) f.skill = "";
@@ -276,7 +326,7 @@
     // practical = one session per model (assemble the whole unit): which skills have checklist items for this position + model
     const specificModel = f.model && f.model !== "ALL";
     const avail = specificModel ? bSkillsAvail(d, f.position, f.model) : [];
-    if (!Array.isArray(f.bskills) || f.bsig !== f.position + "|" + f.model) { f.bskills = need.length ? avail.filter((k) => need.includes(k)) : avail.slice(); if (pre.skill && avail.includes(pre.skill) && !f.bskills.includes(pre.skill)) f.bskills.push(pre.skill); f.bsig = f.position + "|" + f.model; }
+    if (!Array.isArray(f.bskills) || f.bsig !== f.empId + "|" + f.position + "|" + f.model) { f.bskills = need.length ? avail.filter((k) => need.includes(k)) : avail.slice(); if (pre.skill && avail.includes(pre.skill) && !f.bskills.includes(pre.skill)) f.bskills.push(pre.skill); f.bsig = f.empId + "|" + f.position + "|" + f.model; }
     f.bskills = f.bskills.filter((k) => avail.includes(k));
     const nB = specificModel ? bItems(d, f.position, f.model, f.bskills).length : 0;
     const modelBtns = S.models.map((m) => `<button data-v="${esc(m.code)}" class="${f.model === m.code ? "active" : ""}">${esc(m.short || m.code)}</button>`).join("");
@@ -377,7 +427,7 @@
     X.queue.forEach((q) => { const e = ent(q.empId, byU(q.empId) || { empId: q.empId, name: q.name, position: q.position }); if (q.skill) e.skills.push(q.skill); if (q.model && !e.models.includes(q.model)) e.models.push(q.model); e.ids.push(q.id); e.tags.push(q.due ? "นัด " + q.due : "เข้าคิว"); });
     const rows = Object.values(by).map((e) => Object.assign(e, { skills: Array.from(new Set(e.skills)), acts: [] }));
     const modelsOf = (e) => (e.models.length ? e.models : S.models.map((m) => m.code));
-    rows.forEach((e) => modelsOf(e).forEach((m) => e.acts.push({ t: "ประกอบ " + modelShort(m) + " ▶", run: () => begin({ empId: e.u.empId, name: e.u.name, position: e.u.position || (byU(e.emp) || {}).position || "" }, "ALL", m, true, "B", defBSkills(d, e.u.position || "", m, e.skills)) })));
+    rows.forEach((e) => modelsOf(e).forEach((m) => e.acts.push({ t: "ประกอบ " + modelShort(m) + " ▶", run: () => begin({ empId: e.u.empId, name: e.u.name, position: e.u.position || (byU(e.emp) || {}).position || "" }, "ALL", m, true, "B", defBSkills(d, e.u.position || "", m, e.skills, e.u.empId)) })));
     // 3) paused drafts
     const dr = drafts(), draftRows = [];
     Object.keys(dr).forEach((k) => { const r = dr[k]; if (!r || r.saved || !r.cand) return; draftRows.push({ emp: r.cand.empId, u: r.cand, skills: r.kind === "B" ? r.skills || [] : [r.skill], tags: ["ร่างค้างอยู่ (" + (r.kind === "W" ? "ข้อเขียน " + r.skill : "ปฏิบัติ " + modelShort(r.model)) + ")"], draft: r, draftKey: k, acts: [{ t: "ทำต่อ ▶", run: () => { X.run = r; saveRun(); renderStep(); } }] }); });
@@ -445,7 +495,7 @@
     const d = X.data, set = settings(d);
     if (kind === "B") {
       if (!model || model === "ALL") { A().toast("เลือกรุ่นที่จะประกอบก่อน", "warn"); return renderSetup(); }
-      const sks = bskills && bskills.length ? bskills : defBSkills(d, cand.position, model);
+      const sks = bskills && bskills.length ? bskills : defBSkills(d, cand.position, model, [], cand.empId);
       const prac = bPrac(d, cand.position, model, sks);
       if (!prac.length) { A().toast("ไม่มีหัวข้อปฏิบัติสำหรับตำแหน่ง / รุ่นนี้", "warn"); return renderSetup(); }
       X.run = { id: A().API.uid(), kind, cand, skill: "ALL", skills: sks, model, official: true, qa: [], qc: [], prac, photos: [], taught: false, trainee: "", note: "", steps: ["B", "P", "S"], step: "B", started: new Date().toISOString(), saved: null };
@@ -784,7 +834,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
         crit: String(r.Criteria || ""), pts: Number(r.Points) || 1, cc: String(r.CC || "").toUpperCase() === "Y" }))
     };
   }
-  const DK = { bank: "piu.demoExamBank", res: "piu.demoExamRes", q: "piu.demoExamQ" };
+  const DK = { bank: "piu.demoExamBank", res: "piu.demoExamRes", q: "piu.demoExamQ", req: "piu.demoSkillReq" };
   // same rule as gas/Code.gs latestLevels_: latest written + latest practical result -> one level (pending when a part is missing)
   function demoLevels(d) {
     const hasB = {}, hasW = {}, set = d.settings, months = Number(set.VALID_MONTHS) || 0, today = A().API.ymd(), latest = {};
@@ -808,7 +858,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
   const demoUsers = () => (window.PIU_DEMO.users || []).filter((u) => String(u.role || "").toUpperCase() !== "ADMIN").map((u) => Object.assign({ active: true }, A().API.normUser(u), { position: String(u.position || "").toUpperCase() }));
   window.PIU_EXAM_DEMO = {
     read: {
-      exam: () => demoBank(),
+      exam: () => Object.assign(demoBank(), { req: A().API.LS.get(DK.req, { pos: {}, emp: {} }) }),
       examresults: (p) => {
         const list = A().API.LS.get(DK.res, []).filter((o) => (!p.empId || o.empId === p.empId) && (!p.skill || o.skill === p.skill));
         return { ok: true, results: list.slice().sort((a, b) => b.ts.localeCompare(a.ts)) };
@@ -816,12 +866,17 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
       examqueue: () => ({ ok: true, queue: A().API.LS.get(DK.q, []).filter((q) => q.status === "WAIT") }),
       skillmatrix: () => {
         const d = demoBank();
-        return { ok: true, config: d.config, settings: d.settings, users: demoUsers(), levels: demoLevels(d), queue: A().API.LS.get(DK.q, []).filter((q) => q.status === "WAIT") };
+        return { ok: true, config: d.config, settings: d.settings, users: demoUsers(), levels: demoLevels(d), queue: A().API.LS.get(DK.q, []).filter((q) => q.status === "WAIT"), req: A().API.LS.get(DK.req, { pos: {}, emp: {} }) };
       }
     },
     submit(job) {
       const { API } = A(), dd = job.data;
       if (job.kind === "exambank") { API.LS.set(DK.bank, { version: dd.version, config: dd.config, bank: dd.bank, practical: dd.practical, images: dd.images || {} }); return { ok: true, warnings: [], counts: { bank: dd.bank.length } }; }
+      if (job.kind === "skillreq") {
+        const req = API.LS.get(DK.req, { pos: {}, emp: {} }), m = dd.scope === "EMP" ? req.emp : req.pos, k = dd.scope === "EMP" ? dd.key : String(dd.key).toUpperCase();
+        if (dd.reset) delete m[k]; else m[k] = dd.skills || [];
+        API.LS.set(DK.req, req); return { ok: true, warnings: [], req };
+      }
       if (job.kind === "examq") {
         const list = API.LS.get(DK.q, []);
         if (dd.action === "cancel") list.forEach((q) => { if (q.id === dd.queueId) q.status = "CANCEL"; });

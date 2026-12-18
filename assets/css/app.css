@@ -994,3 +994,7 @@ table.skm tfoot td.cov.ok { color: var(--ok); } table.skm tfoot td.cov.warn { co
 .exb-cam b { font: 700 14px var(--mono); color: var(--accent); }
 .exb.has-ph .exb-cam { border-style: solid; border-color: var(--accent); }
 @media (max-width: 640px) { .ex-go2 { grid-template-columns: 1fr; } .exb { grid-template-columns: 1fr auto; } .exb-t { grid-column: 1 / -1; } }
+.skm-nm-edit { cursor: pointer; }
+.skm-nm-edit:hover { text-decoration: underline; }
+.req-mark { font-style: normal; color: #2563eb; font-size: 11px; }
+#rqSkills button.on { background: #e8f0ff; border-color: #2563eb; box-shadow: 0 0 0 2px #2563eb33; }
