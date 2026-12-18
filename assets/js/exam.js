@@ -263,6 +263,8 @@
     if (!f.position && !positions.find((p) => p.key === f.position)) f.position = f.position || "";
     if (pre.kind === "W" && official && cand && f.position && f.skill) { begin({ empId: cand.empId, name: cand.name, position: f.position }, f.skill, f.model, true, "W"); return; }
     if (pre.kind === "B" && official && cand && f.position) { if (!f.model || f.model === "ALL") f.model = (S.models[0] || {}).code || "ALL"; f.bskills = null; }
+    const eqs = String(f.empQ || "").trim().toLowerCase();
+    const empList = X.users.filter((u) => !eqs || (u.empId + " " + u.name).toLowerCase().includes(eqs) || String(u.empId) === String(f.empId)).slice().sort((x, y) => String(x.empId).localeCompare(String(y.empId)));
     const need = needList(positions.find((p) => p.key === f.position));
     // only the skills this position must pass are listed; the rest stay hidden unless the assessor asks
     const narrow = need.length > 0 && !f.showAll, vis = (k) => !narrow || need.includes(k);
@@ -284,8 +286,8 @@
       <div class="card ex-setup">
         <div class="card-head"><h3>${official ? "เริ่มการสอบ" : "ฝึกทำข้อสอบ"}</h3><span class="muted small">A ข้อเขียน ${set.A_MAX} · B ปฏิบัติ ${set.B_MAX} · C แก้ปัญหา ${set.C_MAX} = 100 คะแนน · ข้อเขียนกับปฏิบัติสอบแยกกันคนละครั้ง</span></div>
         <label class="lbl">1. พนักงานที่สอบ</label>
-        ${official ? `<div class="row gap-s wrap"><input class="input" id="exEmpQ" list="exEmpList" placeholder="พิมพ์รหัส หรือชื่อ" value="${esc(cand ? cand.empId + " · " + cand.name : f.empId)}" autocomplete="off">
-            <datalist id="exEmpList">${X.users.map((u) => `<option value="${esc(u.empId + " · " + u.name)}">`).join("")}</datalist></div>`
+        ${official ? `<div class="row gap-s wrap"><input class="input" id="exEmpQ" placeholder="🔎 พิมพ์ค้นหา รหัส / ชื่อ" value="${esc(f.empQ || "")}" autocomplete="off" style="max-width:220px">
+            <select class="input" id="exEmpSel" style="flex:1;min-width:240px"><option value="">— เลือกพนักงาน (${empList.length} คน) —</option>${empList.map((u) => `<option value="${esc(u.empId)}" ${String(u.empId) === String(f.empId) ? "selected" : ""}>${esc(u.empId + " · " + u.name + (u.position ? " (" + u.position + ")" : ""))}</option>`).join("")}</select></div>`
           : `<div class="ex-who">${esc(S.user ? S.user.empId + " · " + S.user.name : "ยังไม่ได้เข้าสู่ระบบ")}</div>`}
         <label class="lbl">2. ตำแหน่ง <span class="muted small">(ข้อสอบต่างกันตามตำแหน่ง)</span></label>
         <div class="h-quick" id="exPos">${positions.map((p) => `<button data-v="${esc(p.key)}" class="${f.position === p.key ? "on" : ""}">${esc(p.name)}</button>`).join("")}</div>
@@ -316,10 +318,13 @@
       </div>` : ""}
       <div class="card"><div class="card-head"><h3>ผลสอบล่าสุด</h3><button class="btn btn-ghost btn-s" id="exResReload">โหลดใหม่</button></div><div id="exRes" class="ex-res"><div class="empty">กำลังโหลด…</div></div></div>
       ${adminCard()}`;
-    const eq = $("#exEmpQ");
-    if (eq) eq.onchange = () => {
-      const v = eq.value.split("·")[0].trim(), u = X.users.find((x) => String(x.empId) === v || x.name === eq.value.trim());
-      f.showAll = false; f.empId = u ? u.empId : v; f.position = u && u.position ? u.position : f.position; renderSetup();
+    const eq = $("#exEmpQ"), es = $("#exEmpSel");
+    if (es) es.onchange = () => {
+      const u = X.users.find((x) => String(x.empId) === es.value);
+      f.showAll = false; f.empId = u ? u.empId : ""; if (u && u.position) f.position = u.position; renderSetup();
+    };
+    if (eq) eq.oninput = () => {
+      clearTimeout(eq._t); eq._t = setTimeout(() => { f.empQ = eq.value; renderSetup().then(() => { const n = $("#exEmpQ"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); }, 250);
     };
     $$("#exPos button").forEach((b) => (b.onclick = () => { f.position = b.dataset.v; renderSetup(); }));
     const sa = $("#exShowAll"); if (sa) sa.onclick = () => { f.showAll = !f.showAll; renderSetup(); };
