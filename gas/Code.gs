@@ -862,14 +862,16 @@ function examResults_(empId, skill) {
  * An old combined exam (no Kind) counts as both. When the skill has a practical checklist (or written questions)
  * but that part has not been taken yet, pending = 'B' (or 'W') and no level is given yet.
  */
-function latestLevels_(set, data) {
+function latestLevels_(set, data, model) {
   data = data || examData_();
   var hasB = {}, hasW = {}, nop = skillReq_().nop;
   data.practical.forEach(function (p) { if (nop.indexOf(p.skill) < 0) hasB[p.skill] = true; });
   data.bank.forEach(function (q) { hasW[q.skill] = true; });
   var months = Number(set.VALID_MONTHS) || 0, today = now_().date, latest = {};
   rows_('ExamResult').forEach(function (r) {
-    var o = examResultObj_(r), k = o.empId + '|' + o.skill, e = latest[k] = latest[k] || {};
+    var o = examResultObj_(r);
+    if (model && o.model && o.model !== model) return; // per-model view: results of other models are left out (a result with no model counts for every model)
+    var k = o.empId + '|' + o.skill, e = latest[k] = latest[k] || {};
     var parts = o.kind === 'W' ? ['W'] : o.kind === 'B' ? ['B'] : ['W', 'B'];
     parts.forEach(function (x) { if (!e[x] || o.ts > e[x].ts) e[x] = o; });
   });
@@ -885,6 +887,13 @@ function latestLevels_(set, data) {
     (out[any.empId] = out[any.empId] || {})[sk] = { level: lv.level, total: lv.total, date: date, examId: (b || w).examId, expires: exp, expired: !!exp && exp < today, cc: cc, pending: pending,
       a: a, b: bs, c: c, wDate: w ? w.date : '', bDate: b ? b.date : '' };
   });
+  return out;
+}
+/** Levels per model code (KSB100 / KSB125 ...) next to the combined view: { model: {empId: {skill: level}} } */
+function levelsByModel_(set) {
+  var seen = {}, out = {};
+  rows_('ExamResult').forEach(function (r) { var m = str_(r.Model); if (m) seen[m] = true; });
+  Object.keys(seen).forEach(function (m) { out[m] = latestLevels_(set, null, m); });
   return out;
 }
 /** Practical-exam queue: manual entries (WAIT) + who has passed the written part but not the practical part yet. */
@@ -954,7 +963,7 @@ function ensureCol_(sh, name) {
 }
 function skillMatrix_() {
   var cfg = examConfig_(), set = examSettings_(cfg);
-  return { ok: true, config: cfg, settings: set, users: users_().users, levels: latestLevels_(set), queue: examQueue_().queue, req: skillReq_() };
+  return { ok: true, config: cfg, settings: set, users: users_().users, levels: latestLevels_(set), levelsM: levelsByModel_(set), queue: examQueue_().queue, req: skillReq_() };
 }
 /** Writes the SkillMatrix sheet: one row per active user, latest level per skill, L3+ count and gap vs the position target. */
 function rebuildSkillMatrix_() {

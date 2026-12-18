@@ -91,6 +91,8 @@
 
   // ADMIN = ผู้สร้าง/ดูแลเว็บ ไม่ใช่พนักงานไลน์ จึงไม่อยู่ใน Skill Matrix และไม่เป็นผู้สอบ
   const isAdmin = (u) => String((u && u.role) || "").toUpperCase() === "ADMIN";
+  // levels of the model chosen on the matrix (X.mdl: ALL = combined view of every model)
+  const levelsFor = (d) => (X.mdl && X.mdl !== "ALL" && d.levelsM ? d.levelsM[X.mdl] || {} : d.levels || {});
   function matrixRows() {
     const d = X.sm, skills = skillsOf(d.config), pos = {};
     positionsOf(d.config).forEach((p) => (pos[p.key] = p));
@@ -99,7 +101,7 @@
       .filter((u) => X.pos === "ALL" || (u.position || "") === X.pos || (X.pos === "-" && !u.position))
       .filter((u) => !q || (u.empId + " " + u.name).toLowerCase().includes(q))
       .map((u) => {
-        const p = pos[u.position], need = needFor(d, p, u.empId, u.position), lv = (d.levels || {})[u.empId] || {};
+        const p = pos[u.position], need = needFor(d, p, u.empId, u.position), lv = (levelsFor(d)[u.empId]) || {};
         let l3 = 0, gap = 0, done = 0;
         const cells = skills.map((s) => {
           const x = lv[s.key], L = x && !x.expired && !x.pending ? x.level : null, req = need.includes(s.key);
@@ -133,6 +135,7 @@
         <div class="skm-kpi"><b>${rows.reduce((t, r) => t + r.l3, 0)}</b><span>ทักษะระดับ L3 ขึ้นไป</span></div>
       </div>
       <div class="skm-filter">
+        <div class="h-quick" id="skmMdl"><button data-mdl="ALL" class="${!X.mdl || X.mdl === "ALL" ? "on" : ""}">รวมทุกรุ่น</button>${S.models.map((m) => `<button data-mdl="${esc(m.code)}" class="${X.mdl === m.code ? "on" : ""}">${esc(m.short || m.code)}</button>`).join("")}</div>
         <div class="h-quick"><button data-pos="ALL" class="${X.pos === "ALL" ? "on" : ""}">ทุกตำแหน่ง</button>${positions.map((p) => `<button data-pos="${esc(p.key)}" class="${X.pos === p.key ? "on" : ""}">${esc(p.name)}</button>`).join("")}<button data-pos="-" class="${X.pos === "-" ? "on" : ""}">ไม่ระบุ</button></div>
         <input class="input" id="skmQ" placeholder="ค้นหารหัส / ชื่อ" value="${esc(X.q)}">
         ${API.can(S.user, "skillreq") ? `<button class="btn btn-ghost" id="skmReq">⚙ ตั้งทักษะที่ต้องสอบ</button>` : ""}
@@ -158,8 +161,10 @@
         <div><span class="lv lv-wait">รอปฏิบัติ</span> สอบข้อเขียนแล้ว ยังไม่ได้สอบปฏิบัติ (Level คิดเมื่อสอบครบ)</div>
         <div><span class="lv lv-2 lv-exp">L2</span> ผลสอบหมดอายุ</div>
         <div><i class="ccx">!</i> ผิดข้อ CC (Level ถูกจำกัด)</div>
+        <div class="muted">ปุ่ม รวมทุกรุ่น / KSB125 / KSB100 ด้านบน = ดู Level รวมทุกรุ่น หรือแยกตามรุ่นที่สอบ · </div>
         <div class="muted">ช่องพื้นชมพู = ยังไม่ถึงเป้าของตำแหน่ง · แตะช่องเพื่อดูประวัติสอบและรูปหลักฐาน${canExam ? " หรือเริ่มสอบ" : ""}</div>
       </div>`;
+    $$("#skmMdl [data-mdl]", root).forEach((b) => (b.onclick = () => { X.mdl = b.dataset.mdl; renderMatrix(); }));
     $$(".skm-filter [data-pos]", root).forEach((b) => (b.onclick = () => { X.pos = b.dataset.pos; renderMatrix(); }));
     const qi = $("#skmQ", root); qi.oninput = () => { X.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { renderMatrix(); const n = $("#skmQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
     const rq = $("#skmReq", root); if (rq) rq.onclick = () => openReqDlg("POS", X.pos !== "ALL" && X.pos !== "-" ? X.pos : (positions[0] || {}).key);
@@ -942,10 +947,11 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
   }
   const DK = { bank: "piu.demoExamBank", res: "piu.demoExamRes", q: "piu.demoExamQ", req: "piu.demoSkillReq" };
   // same rule as gas/Code.gs latestLevels_: latest written + latest practical result -> one level (pending when a part is missing)
-  function demoLevels(d) {
+  function demoLevels(d, model) {
     const hasB = {}, hasW = {}, set = d.settings, months = Number(set.VALID_MONTHS) || 0, today = A().API.ymd(), latest = {};
     const nopD = nopOf({ req: A().API.LS.get(DK.req, null) }); d.practical.forEach((p) => { if (!nopD.includes(p.skill)) hasB[p.skill] = true; }); d.bank.forEach((q) => (hasW[q.skill] = true));
     A().API.LS.get(DK.res, []).forEach((o) => {
+      if (model && o.model && o.model !== model) return;
       const e = (latest[o.empId + "|" + o.skill] = latest[o.empId + "|" + o.skill] || {});
       (o.kind === "W" ? ["W"] : o.kind === "B" ? ["B"] : ["W", "B"]).forEach((x) => { if (!e[x] || o.ts > e[x].ts) e[x] = o; });
     });
@@ -972,7 +978,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
       examqueue: () => ({ ok: true, queue: A().API.LS.get(DK.q, []).filter((q) => q.status === "WAIT") }),
       skillmatrix: () => {
         const d = demoBank();
-        return { ok: true, config: d.config, settings: d.settings, users: demoUsers(), levels: demoLevels(d), queue: A().API.LS.get(DK.q, []).filter((q) => q.status === "WAIT"), req: A().API.LS.get(DK.req, { pos: {}, emp: {} }) };
+        return { ok: true, config: d.config, settings: d.settings, users: demoUsers(), levels: demoLevels(d), levelsM: Object.fromEntries(Array.from(new Set(A().API.LS.get(DK.res, []).map((o) => o.model).filter(Boolean))).map((m) => [m, demoLevels(d, m)])), queue: A().API.LS.get(DK.q, []).filter((q) => q.status === "WAIT"), req: A().API.LS.get(DK.req, { pos: {}, emp: {} }) };
       }
     },
     submit(job) {
