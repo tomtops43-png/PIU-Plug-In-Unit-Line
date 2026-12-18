@@ -264,6 +264,11 @@
     if (pre.kind === "W" && official && cand && f.position && f.skill) { begin({ empId: cand.empId, name: cand.name, position: f.position }, f.skill, f.model, true, "W"); return; }
     if (pre.kind === "B" && official && cand && f.position) { if (!f.model || f.model === "ALL") f.model = (S.models[0] || {}).code || "ALL"; f.bskills = null; }
     const need = needList(positions.find((p) => p.key === f.position));
+    // only the skills this position must pass are listed; the rest stay hidden unless the assessor asks
+    const narrow = need.length > 0 && !f.showAll, vis = (k) => !narrow || need.includes(k);
+    if (f.skill && !vis(f.skill)) f.skill = "";
+    const hiddenN = need.length ? skills.filter((s) => !need.includes(s.key)).length : 0;
+    const toggleBtn = need.length ? `<button class="btn btn-ghost btn-s" id="exShowAll">${f.showAll ? "ซ่อนทักษะอื่น" : "แสดงทักษะอื่น (" + hiddenN + ")"}</button>` : "";
     const pool = (part) => d.bank.filter((q) => q.part === part && q.skill === f.skill && inList(q.positions, f.position || "ALL") && (!q.model || f.model === "ALL" || q.model === f.model)).length;
     const nA = pool("A"), nC = pool("C");
     // practical = one session per model (assemble the whole unit): which skills have checklist items for this position + model
@@ -290,8 +295,8 @@
       </div>
       <div class="card ex-setup">
         <div class="card-head"><h3>📝 ${official ? "สอบข้อเขียน (A + C)" : "ฝึกข้อเขียน"}</h3><span class="muted small">ทำที่โต๊ะ เลือกทีละทักษะ จบในครั้งเดียว</span></div>
-        <label class="lbl">ทักษะที่สอบ ${need.length ? `<span class="muted small">★ = ตำแหน่งนี้ต้องผ่าน</span>` : ""}</label>
-        <div class="ex-skills" id="exSkill">${skills.map((s) => {
+        <label class="lbl">ทักษะที่สอบ ${need.length ? `<span class="muted small">ตำแหน่งนี้ต้องสอบ <b>${need.length}</b> ทักษะ (★ = ต้องผ่าน)</span>` : ""} ${toggleBtn}</label>
+        <div class="ex-skills" id="exSkill">${skills.filter((s) => vis(s.key)).map((s) => {
           const lv = X.sm && X.sm.levels && cand ? ((X.sm.levels[cand.empId] || {})[s.key]) : null;
           return `<button data-v="${esc(s.key)}" class="${f.skill === s.key ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(s.nameTH || s.name)}</span>${need.includes(s.key) ? `<i class="star">★</i>` : ""}${s.cc ? `<i class="cc">CC</i>` : ""}${lv ? `<em>${lv.pending ? `<span class="lv lv-wait">รอ ${lv.pending === "B" ? "B" : "A·C"}</span>` : lvChip(lv.level)}</em>` : ""}</button>`;
         }).join("")}</div>
@@ -302,7 +307,7 @@
       ${official ? `<div class="card ex-setup">
         <div class="card-head"><h3>🛠 สอบปฏิบัติ (B) ประกอบทั้งชิ้น</h3><span class="muted small">สอบ 1 ครั้งต่อรุ่น: ให้พนักงานประกอบให้ดูทั้งชิ้น ผู้ประเมินเช็คตามสถานี คะแนนไปเติมให้แต่ละทักษะเอง</span></div>
         ${specificModel ? `<label class="lbl">ทักษะที่ให้คะแนนในรอบนี้ <span class="muted small">(เริ่มต้น = ทักษะที่ตำแหน่งนี้ต้องผ่าน · แตะเพื่อเพิ่ม / เอาออก)</span></label>
-          <div class="ex-skills" id="exBSkills">${avail.map((k) => { const sk = skills.find((x) => x.key === k) || { key: k, name: k };
+          <div class="ex-skills" id="exBSkills">${avail.filter((k) => vis(k) || f.bskills.includes(k)).map((k) => { const sk = skills.find((x) => x.key === k) || { key: k, name: k };
             return `<button data-v="${esc(k)}" class="${f.bskills.includes(k) ? "on" : ""}" style="--c:${catColor(sk.category)}"><b>${esc(k)}</b><span>${esc(sk.nameTH || sk.name)}</span>${need.includes(k) ? `<i class="star">★</i>` : ""}${sk.cc ? `<i class="cc">CC</i>` : ""}</button>`; }).join("") || `<div class="empty">ไม่มีหัวข้อปฏิบัติสำหรับตำแหน่ง / รุ่นนี้</div>`}</div>
           <div class="ex-pool">เช็คลิสต์รอบนี้ <b>${nB}</b> หัวข้อ จาก ${f.bskills.length} ทักษะ · สถานีที่เกี่ยวข้อง: ${esc(bStations(d, f.position, f.model, f.bskills).join(", ") || "-")}</div>`
           : `<div class="ex-pool">เลือก <b>รุ่น</b> ที่จะประกอบ (KSB100 หรือ KSB125) ด้านบนก่อน</div>`}
@@ -314,9 +319,10 @@
     const eq = $("#exEmpQ");
     if (eq) eq.onchange = () => {
       const v = eq.value.split("·")[0].trim(), u = X.users.find((x) => String(x.empId) === v || x.name === eq.value.trim());
-      f.empId = u ? u.empId : v; f.position = u && u.position ? u.position : f.position; renderSetup();
+      f.showAll = false; f.empId = u ? u.empId : v; f.position = u && u.position ? u.position : f.position; renderSetup();
     };
     $$("#exPos button").forEach((b) => (b.onclick = () => { f.position = b.dataset.v; renderSetup(); }));
+    const sa = $("#exShowAll"); if (sa) sa.onclick = () => { f.showAll = !f.showAll; renderSetup(); };
     $$("#exSkill button").forEach((b) => (b.onclick = () => { f.skill = b.dataset.v; renderSetup(); }));
     $$("#exModel button").forEach((b) => (b.onclick = () => { f.model = b.dataset.v; renderSetup(); }));
     $$("#exBSkills button").forEach((b) => (b.onclick = () => { const k = b.dataset.v; f.bskills = f.bskills.includes(k) ? f.bskills.filter((x) => x !== k) : f.bskills.concat(k); renderSetup(); }));
