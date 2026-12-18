@@ -1,14 +1,14 @@
 /*
  * PIU Line Web — client configuration
  * --------------------------------------------------------------
- * วาง URL ของ Google Apps Script Web App ที่ Deploy แล้วใน API_URL
- * (ลงท้ายด้วย /exec). ถ้าเว้นว่าง เว็บจะทำงานแบบ DEMO ด้วยข้อมูลตัวอย่าง
+ * API_URL = Google Apps Script Web App (ลงท้าย /exec) ทุกเครื่องใช้ตัวนี้ ไม่ต้องตั้งค่าเครื่องใหม่
+ * ข้อมูลทุกอย่างต้องเข้าสู่ระบบด้วยรหัสพนักงาน + รหัสผ่านก่อน (ตรวจที่ Code.gs)
+ * แก้ Code.gs แล้วให้ Deploy เป็น New version เสมอ (URL จะไม่เปลี่ยน)
  *
  * ห้ามใส่ TOKEN ในไฟล์นี้ เพราะ repo เป็น Public
- * ให้กรอก TOKEN ที่หน้า "ตั้งค่า" บนแท็บเล็ตแต่ละเครื่องแทน (เก็บใน localStorage)
  */
 window.PIU_CONFIG = {
-  API_URL: "",
+  API_URL: "https://script.google.com/macros/s/AKfycbzI5f5xAOeiKWBdEvRNfXKnjbqurzRh761Y_kKauQQ-aHXLW5oZa4PxvST5FYRi6d90/exec",
 
   LINE_NAME: "PIU Line",
 
