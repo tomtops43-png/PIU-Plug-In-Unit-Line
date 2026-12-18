@@ -1477,8 +1477,10 @@
     setInterval(() => { if (!document.hidden) refreshStatus(); }, 30000);
     API.flush();
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+    document.dispatchEvent(new Event("piu:ready")); // mobile.js hides the splash screen
   }
   // internals for the history / analytics page (history.js)
-  window.PIU_APP = { S, CFG, API, modelObj, shiftWindows, oeeCalc, toMin, toast, exportPdfReport, setView, requireUser };
+  window.PIU_APP = { S, CFG, API, modelObj, shiftWindows, oeeCalc, toMin, toast, exportPdfReport, setView, requireUser,
+    refresh: async () => { await refreshStatus(); renderView(); } }; // pull-to-refresh on phones (mobile.js)
   init();
 })();

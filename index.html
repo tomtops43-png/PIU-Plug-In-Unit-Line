@@ -8,13 +8,37 @@
   <meta name="theme-color" content="#ffffff">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="assets/img/icon.svg">
+  <link rel="apple-touch-icon" href="assets/img/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PIU Line">
+  <meta name="format-detection" content="telephone=no">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=27">
+  <link rel="stylesheet" href="assets/css/app.css?v=28">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=28">
 </head>
 <body>
+  <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
+  <div id="splash" class="splash" aria-hidden="true">
+    <div class="sp-glow"></div>
+    <div class="sp-core">
+      <div class="sp-logo-wrap"><span class="sp-ring"></span><span class="sp-ring r2"></span><img src="assets/img/icon.svg" alt="" class="sp-logo"></div>
+      <div class="sp-title">PIU <b>LINE</b></div>
+      <div class="sp-sub">Plug-In Unit Assembly</div>
+      <div class="sp-line">
+        <div class="sp-belt"></div>
+        <div class="sp-sts"><i>01</i><i>02</i><i>03</i><i>04</i><i>05</i><i>06</i><i>07</i></div>
+        <div class="sp-box"></div>
+      </div>
+      <div class="sp-msg">กำลังเตรียมไลน์ผลิต<span class="sp-dots"><i>.</i><i>.</i><i>.</i></span></div>
+    </div>
+  </div>
+  <!-- loading bar (any Apps Script call) + pull-to-refresh indicator -->
+  <div id="netBar" class="net-bar" aria-hidden="true"></div>
+  <div id="ptr" class="ptr" aria-hidden="true"><img src="assets/img/icon.svg" alt=""><span class="ptr-txt"></span></div>
   <!-- ============ LOGIN GATE (full screen until an employee logs in) ============ -->
   <div id="gate" class="gate" hidden>
     <!-- left: PIU hero -->
@@ -590,14 +614,27 @@
     </form>
   </dialog>
 
+  <!-- ============ PHONE: bottom tab bar + menu sheet (mobile.js) ============ -->
+  <nav id="tabbar" class="tabbar" aria-label="เมนูมือถือ"></nav>
+  <div id="menuSheet" class="sheet-wrap" hidden>
+    <div class="sheet" role="dialog" aria-label="เมนูทั้งหมด">
+      <div class="sheet-grab" data-close></div>
+      <div class="sheet-head"><b>เมนูทั้งหมด</b><button type="button" class="icon-btn" data-close aria-label="ปิด"><svg viewBox="0 0 24 24" class="ico"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div id="sheetGrid" class="sheet-grid"></div>
+      <div id="installBox" class="install-box" hidden></div>
+    </div>
+  </div>
+  <div id="netWait" class="net-wait" role="status"><span class="nw-spin"></span>กำลังโหลดข้อมูล…</div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=27"></script>
-  <script src="assets/js/api.js?v=27"></script>
-  <script src="assets/js/report-pdf.js?v=27"></script>
-  <script src="assets/js/app.js?v=27"></script>
-  <script src="assets/js/history.js?v=27"></script>
-  <script src="assets/js/exam.js?v=27"></script>
+  <script src="assets/js/config.js?v=28"></script>
+  <script src="assets/js/mobile.js?v=28"></script>
+  <script src="assets/js/api.js?v=28"></script>
+  <script src="assets/js/report-pdf.js?v=28"></script>
+  <script src="assets/js/app.js?v=28"></script>
+  <script src="assets/js/history.js?v=28"></script>
+  <script src="assets/js/exam.js?v=28"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
