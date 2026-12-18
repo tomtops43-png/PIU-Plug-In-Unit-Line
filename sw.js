@@ -1,5 +1,5 @@
 /* PIU Line Web — offline app shell (network first, cache fallback) */
-const CACHE = "piu-line-v31";
+const CACHE = "piu-line-v32";
 const SHELL = ["./", "index.html", "assets/css/app.css", "assets/css/mobile.css", "assets/js/mobile.js", "assets/js/config.js", "assets/js/api.js", "assets/js/report-pdf.js", "assets/js/app.js", "assets/js/history.js", "assets/js/exam.js", "assets/img/icon.svg", "assets/img/icon-180.png", "assets/img/icon-192.png", "manifest.webmanifest"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {

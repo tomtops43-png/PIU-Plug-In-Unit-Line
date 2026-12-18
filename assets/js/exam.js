@@ -47,7 +47,9 @@
   const positionsOf = (cfg) => (cfg || []).filter((r) => r.type === "POSITION");
   const needList = (p) => (p ? String(p.value || "").toUpperCase().split(/[,;\s]+/).filter(Boolean) : []);
   // skills a person must take: set for this person on the web > set for the position on the web > ExamConfig POSITION.Value
-  const reqOf = (d) => Object.assign({ pos: {}, emp: {} }, (d && d.req) || {});
+  const NOP_DEFAULT = ["P4", "Q2", "S1", "G01"]; // skills with a written test only (no practical part)
+  const reqOf = (d) => Object.assign({ pos: {}, emp: {}, nop: NOP_DEFAULT }, (d && d.req) || {});
+  const nopOf = (d) => reqOf(d).nop || NOP_DEFAULT;
   function needFor(d, p, empId, posKey) {
     const r = reqOf(d), pk = String(posKey || "").toUpperCase();
     if (empId && r.emp[empId]) return r.emp[empId];
@@ -263,6 +265,10 @@
       <div class="muted small mt">ตอนนี้: <b id="rqSrc">${esc(src)}</b> · ${scope === "POS" ? "มีผลกับทุกคนในตำแหน่งนี้ (ยกเว้นคนที่ตั้งเฉพาะรายคน)" : "มีผลกับคนนี้คนเดียว"}</div>
       <div class="ex-skills mt" id="rqSkills">${skills.map((s) => `<button data-v="${esc(s.key)}" class="${cur.has(s.key) ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(s.nameTH || s.name)}</span>${s.cc ? `<i class="cc">CC</i>` : ""}</button>`).join("")}</div>
       <div class="muted small mt">แตะเพื่อเลือก / เอาออก · ที่เลือกจะขึ้น "สอบ" ในเมทริกซ์ และมีดาวในหน้าเลือกสอบ · ทักษะที่ไม่เลือกยังสอบได้ถ้าต้องการ</div>
+      <details class="mt"><summary class="muted small">ทักษะที่สอบข้อเขียนอย่างเดียว (ไม่มีภาคปฏิบัติ) · ตอนนี้ ${nopOf(d).length ? nopOf(d).map(esc).join(" ") : "ไม่มี"}</summary>
+        <div class="ex-skills mt" id="rqNop">${skills.map((s) => `<button data-v="${esc(s.key)}" class="${nopOf(d).includes(s.key) ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(s.nameTH || s.name)}</span></button>`).join("")}</div>
+        <div class="muted small mt">ทักษะที่เลือก: ไม่ต้องรอสอบปฏิบัติ Level คิดจากข้อเขียนอย่างเดียว (เกณฑ์ L ใช้ % ของส่วนที่มี) และไม่มีในเช็คลิสต์สอบปฏิบัติ</div>
+        <div class="row gap-s end mt"><button class="btn btn-ghost" id="rqNopSave">บันทึกรายการนี้</button></div></details>
       <div class="row gap-s end mt wrap"><button class="btn btn-ghost" id="rqReset">ใช้ค่าตั้งต้น${scope === "EMP" ? "ตามตำแหน่ง" : ""}</button><button class="btn btn-ghost" id="rqClose">ปิด</button><button class="btn btn-primary" id="rqSave">บันทึก</button></div>`;
     if (!dlg.open) dlg.showModal();
     $$("#rqScope button", body).forEach((b) => (b.onclick = () => openReqDlg(b.dataset.v, "")));
@@ -274,6 +280,14 @@
       try {
         const r = await API.submit("skillreq", { empId: S.user.empId, name: S.user.name, scope, key, skills: picked, reset: !!reset });
         A().toast(r.queued ? "ออฟไลน์: จะบันทึกเมื่อต่อเน็ตได้" : reset ? "กลับไปใช้ค่าตั้งต้นแล้ว" : "บันทึกแล้ว", r.queued ? "warn" : "ok");
+        dlg.close(); X.sm = null; X.data = null; await showMatrix(true);
+      } catch (e) { A().toast("บันทึกไม่ได้: " + e.message, "ng"); }
+    };
+    $$("#rqNop button", body).forEach((b) => (b.onclick = () => b.classList.toggle("on")));
+    $("#rqNopSave", body).onclick = async () => {
+      try {
+        const r = await API.submit("skillreq", { empId: S.user.empId, name: S.user.name, scope: "NOP", key: "NOP", skills: $$("#rqNop button.on", body).map((b) => b.dataset.v) });
+        A().toast(r.queued ? "ออฟไลน์: จะบันทึกเมื่อต่อเน็ตได้" : "บันทึกแล้ว", r.queued ? "warn" : "ok");
         dlg.close(); X.sm = null; X.data = null; await showMatrix(true);
       } catch (e) { A().toast("บันทึกไม่ได้: " + e.message, "ng"); }
     };
@@ -300,7 +314,7 @@
           <div class="exh-ph">${(r.photos || []).map((p) => `<a href="${esc(/^data:/.test(p) ? "#" : p)}" target="_blank" rel="noopener"><img src="${esc(thumb(p))}" alt="รูปหลักฐาน" loading="lazy"></a>`).join("") || `<span class="muted small">ไม่มีรูป</span>`}</div>
           <div class="row gap-s"><button class="btn btn-ghost btn-s" data-print="${i}">🖨 ใบผลสอบ</button><span class="muted small mono">${esc(r.examId)}</span></div>
         </div>`).join("") : `<div class="empty">ยังไม่เคยสอบทักษะนี้</div>`}
-      <div class="row gap-s end mt">${canExam ? `<button class="btn btn-primary" id="exDlgStart">สอบข้อเขียน ${esc(sk.key)}</button><button class="btn btn-primary" id="exDlgStartB">สอบปฏิบัติ ${esc(sk.key)}</button>` : ""}<button class="btn btn-ghost" id="exDlgClose">ปิด</button></div>`;
+      <div class="row gap-s end mt">${canExam ? `<button class="btn btn-primary" id="exDlgStart">สอบข้อเขียน ${esc(sk.key)}</button>${nopOf(X.sm || X.data).includes(skill) ? "" : `<button class="btn btn-primary" id="exDlgStartB">สอบปฏิบัติ ${esc(sk.key)}</button>`}` : ""}<button class="btn btn-ghost" id="exDlgClose">ปิด</button></div>`;
     $("#exDlgClose").onclick = () => dlg.close();
     const st = $("#exDlgStart"); if (st) st.onclick = () => { dlg.close(); startFor(u, skill, "W"); };
     const stb = $("#exDlgStartB"); if (stb) stb.onclick = () => { dlg.close(); startFor(u, skill, "B"); };
@@ -344,7 +358,7 @@
 
   // ---------- practical helpers: one practical session per model = the whole checklist of that model, split per skill afterwards
   const stKey = (st) => (st === "ALL" || !st ? "~" : st); // general items (station ALL) last
-  const bAll = (d, position, model) => d.practical.filter((p) => inList(p.positions, position || "ALL") && (!p.model || p.model === model));
+  const bAll = (d, position, model) => d.practical.filter((p) => !nopOf(d).includes(p.skill) && inList(p.positions, position || "ALL") && (!p.model || p.model === model));
   const bSkillsAvail = (d, position, model) => Array.from(new Set(bAll(d, position, model).map((p) => p.skill)));
   const bStations = (d, position, model, sks) => Array.from(new Set(bItems(d, position, model, sks).map((p) => p.station).filter((x) => x && x !== "ALL"))).sort();
   function bItems(d, position, model, sks) {
@@ -778,8 +792,8 @@
     const showKey = !r.official || r.saved;
     const wr = wrong(r.qa).concat(wrong(r.qc));
     const ngB = r.prac.filter((x) => x.res === "NG").map((x) => ({ x, p: pById(x.pid) })).filter((o) => o.p);
-    const partial = r.official && (r.kind === "W" || r.kind === "B"), cmb = r.saved && r.saved.combined;
-    const big = !partial ? `<div class="ex-big" style="--c:${LV[L].c}"><div class="ex-big-l">L${L}</div><div><b>${n1(s.total)} คะแนน</b><div>${esc(LV[L].t)}</div></div></div>`
+    const nopSkill = r.kind === "W" && nopOf(X.sm || X.data).includes(r.skill), partial = r.official && (r.kind === "W" || r.kind === "B") && !nopSkill, cmb = r.saved && r.saved.combined;
+    const big = !partial ? `<div class="ex-big" style="--c:${LV[L].c}"><div class="ex-big-l">L${L}</div><div><b>${n1(s.total)} คะแนน${nopSkill ? " (ข้อเขียนอย่างเดียว ไม่มีภาคปฏิบัติ)" : ""}</b><div>${esc(LV[L].t)}</div></div></div>`
       : cmb && !cmb.pending ? `<div class="ex-big" style="--c:${LV[cmb.level].c}"><div class="ex-big-l">L${cmb.level}</div><div><b>${n1(cmb.total)} คะแนน (รวมข้อเขียน + ปฏิบัติ)</b><div>${esc(LV[cmb.level].t)}</div></div></div>`
       : `<div class="ex-big" style="--c:#0ea5e9"><div class="ex-big-l">${r.kind === "W" ? "📝" : "🛠"}</div><div><b>${r.kind === "W" ? "ส่วนข้อเขียน (A + C)" : "ส่วนปฏิบัติ (B)"} ${r.saved ? "บันทึกแล้ว" : "เสร็จแล้ว รอกดบันทึก"}</b><div>${r.saved ? (r.kind === "W" ? "Level จะขึ้นใน Skill Matrix เมื่อสอบปฏิบัติ (B) แล้ว · คนนี้เข้าคิวสอบปฏิบัติแล้ว" : "Level จะขึ้นใน Skill Matrix เมื่อมีผลสอบข้อเขียน (A + C) ด้วย") : "ตรวจทานแล้วกดบันทึก · Level จะรวมกับผลอีกส่วนให้อัตโนมัติ"}</div></div></div>`;
     return `<div class="card ex-sum">
@@ -930,7 +944,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
   // same rule as gas/Code.gs latestLevels_: latest written + latest practical result -> one level (pending when a part is missing)
   function demoLevels(d) {
     const hasB = {}, hasW = {}, set = d.settings, months = Number(set.VALID_MONTHS) || 0, today = A().API.ymd(), latest = {};
-    d.practical.forEach((p) => (hasB[p.skill] = true)); d.bank.forEach((q) => (hasW[q.skill] = true));
+    const nopD = nopOf({ req: A().API.LS.get(DK.req, null) }); d.practical.forEach((p) => { if (!nopD.includes(p.skill)) hasB[p.skill] = true; }); d.bank.forEach((q) => (hasW[q.skill] = true));
     A().API.LS.get(DK.res, []).forEach((o) => {
       const e = (latest[o.empId + "|" + o.skill] = latest[o.empId + "|" + o.skill] || {});
       (o.kind === "W" ? ["W"] : o.kind === "B" ? ["B"] : ["W", "B"]).forEach((x) => { if (!e[x] || o.ts > e[x].ts) e[x] = o; });
@@ -966,7 +980,8 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
       if (job.kind === "exambank") { API.LS.set(DK.bank, { version: dd.version, config: dd.config, bank: dd.bank, practical: dd.practical, images: dd.images || {} }); return { ok: true, warnings: [], counts: { bank: dd.bank.length } }; }
       if (job.kind === "skillreq") {
         const req = API.LS.get(DK.req, { pos: {}, emp: {} }), m = dd.scope === "EMP" ? req.emp : req.pos, k = dd.scope === "EMP" ? dd.key : String(dd.key).toUpperCase();
-        if (dd.reset) delete m[k]; else m[k] = dd.skills || [];
+        if (dd.scope === "NOP") { if (dd.reset) delete req.nop; else req.nop = dd.skills || []; }
+        else if (dd.reset) delete m[k]; else m[k] = dd.skills || [];
         API.LS.set(DK.req, req); return { ok: true, warnings: [], req };
       }
       if (job.kind === "examq") {
@@ -977,7 +992,8 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
       }
       if (dd.kind === "B") {
         const d = demoBank(), set = d.settings, byP = {}, per = {}; d.practical.forEach((p) => (byP[p.pid] = p));
-        (dd.practical || []).forEach((x) => { const p = byP[x.pid]; if (!p || !x.res || x.res === "NA") return; const e = (per[p.skill] = per[p.skill] || { got: 0, max: 0, cc: [] }); e.max += p.pts; if (x.res === "OK") e.got += p.pts; else if (p.cc) e.cc.push(p.pid); });
+        const nopS = nopOf({ req: API.LS.get(DK.req, null) });
+        (dd.practical || []).forEach((x) => { const p = byP[x.pid]; if (!p || !x.res || x.res === "NA" || nopS.includes(p.skill)) return; const e = (per[p.skill] = per[p.skill] || { got: 0, max: 0, cc: [] }); e.max += p.pts; if (x.res === "OK") e.got += p.pts; else if (p.cc) e.cc.push(p.pid); });
         const sks = Object.keys(per);
         if (!sks.length) return { ok: false, error: "ยังไม่ได้ประเมินข้อใดเลย" };
         if ((dd.photos || []).length < (Number(set.PHOTO_MIN) || 0)) return { ok: false, error: "ต้องมีรูปหลักฐานอย่างน้อย " + set.PHOTO_MIN + " รูป" };

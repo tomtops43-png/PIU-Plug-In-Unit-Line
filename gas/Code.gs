@@ -782,9 +782,9 @@ function saveExam_(body) {
  */
 function saveExamB_(body, d, cand, empId, data, set, t) {
   var byP = {}; data.practical.forEach(function (p) { byP[p.pid] = p; });
-  var per = {};
+  var per = {}, nop = skillReq_().nop;
   (d.practical || []).forEach(function (x) {
-    var p = byP[x.pid]; if (!p || !x.res || x.res === 'NA') return;
+    var p = byP[x.pid]; if (!p || !x.res || x.res === 'NA' || nop.indexOf(p.skill) >= 0) return;
     var e = per[p.skill] = per[p.skill] || { got: 0, max: 0, cc: [] };
     e.max += p.pts; if (x.res === 'OK') e.got += p.pts; else if (p.cc) e.cc.push(p.pid);
   });
@@ -864,8 +864,8 @@ function examResults_(empId, skill) {
  */
 function latestLevels_(set, data) {
   data = data || examData_();
-  var hasB = {}, hasW = {};
-  data.practical.forEach(function (p) { hasB[p.skill] = true; });
+  var hasB = {}, hasW = {}, nop = skillReq_().nop;
+  data.practical.forEach(function (p) { if (nop.indexOf(p.skill) < 0) hasB[p.skill] = true; });
   data.bank.forEach(function (q) { hasW[q.skill] = true; });
   var months = Number(set.VALID_MONTHS) || 0, today = now_().date, latest = {};
   rows_('ExamResult').forEach(function (r) {
@@ -919,10 +919,12 @@ function closeQueue_(empId, skills, model) {
   }
 }
 /** Skill requirements set from the web: { pos: {OP: ['P1',..]}, emp: {'DBB023': [..]} } (latest row wins; '-' = none required). */
+var NOPRAC_DEFAULT = ['P4', 'Q2', 'S1', 'G01']; // skills examined by the written test only (no practical part)
 function skillReq_() {
-  var out = { pos: {}, emp: {} };
+  var out = { pos: {}, emp: {}, nop: NOPRAC_DEFAULT.slice() };
   rows_('SkillReq').forEach(function (r) {
     var scope = str_(r.Scope).toUpperCase(), key = str_(r.Key), sk = str_(r.Skills).toUpperCase(), m = scope === 'POS' ? out.pos : scope === 'EMP' ? out.emp : null;
+    if (scope === 'NOP') { out.nop = sk === 'RESET' ? NOPRAC_DEFAULT.slice() : sk === '-' || sk === '' ? [] : sk.split(/[,;\s]+/).filter(String); return; }
     if (!m || !key) return;
     key = scope === 'POS' ? key.toUpperCase() : key;
     if (sk === 'RESET' || sk === '') delete m[key]; else m[key] = sk === '-' ? [] : sk.split(/[,;\s]+/).filter(String);
@@ -938,7 +940,8 @@ function needFor_(req, posRow, empId, posKey) {
 }
 function saveSkillReq_(body) {
   var d = body.data || {}, t = when_(body.createdAt), scope = String(d.scope || '').toUpperCase(), key = String(d.key || '').trim();
-  if ((scope !== 'POS' && scope !== 'EMP') || !key) throw new Error('เลือกตำแหน่งหรือพนักงานก่อน');
+  if (scope === 'NOP') key = 'NOP';
+  if ((scope !== 'POS' && scope !== 'EMP' && scope !== 'NOP') || !key) throw new Error('เลือกตำแหน่งหรือพนักงานก่อน');
   var skills = d.reset ? 'RESET' : (Array.isArray(d.skills) && d.skills.length ? d.skills.map(String).join(',') : '-');
   var sh = sheet_('SkillReq'), row = [t.iso, scope, key, skills, str_(d.name), body.clientId];
   sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
