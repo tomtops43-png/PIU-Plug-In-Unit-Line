@@ -800,7 +800,7 @@ function saveExamB_(body, d, cand, empId, data, set, t) {
     var e = per[sk], b = Math.round(10 * e.got / e.max * set.B_MAX) / 10;
     var lv = examLevel_({ a: null, b: b, c: null }, set, !!d.taught, e.cc.length > 0);
     var items = (d.practical || []).filter(function (x) { return byP[x.pid] && byP[x.pid].skill === sk; });
-    var detail = JSON.stringify({ b: items.map(function (x) { return [x.pid, x.res, x.note || '']; }), trainee: d.trainee || '' }).slice(0, 45000);
+    var detail = JSON.stringify({ b: items.map(function (x) { return [x.pid, x.res, x.note || '']; }), trainee: d.trainee || '', ph: Array.isArray(d.stCounts) ? d.stCounts : [] }).slice(0, 45000);
     var row = [t.iso, t.date, t.time, baseId + '-' + sk, empId, str_(cand.name), str_(cand.position).toUpperCase(), sk, str_(d.model), '', b, '', lv.total, lv.level,
                e.cc.join(', '), d.taught ? 'Y' : '', str_(d.empId), str_(d.name), urls.join(' '), detail, str_(d.note), body.clientId, 'B'];
     sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
@@ -852,7 +852,7 @@ function examResultObj_(r) {
 }
 function examResults_(empId, skill) {
   empId = String(empId || '').trim(); skill = String(skill || '').trim();
-  var list = rows_('ExamResult').map(function (r) { var o = examResultObj_(r); if (empId && skill) o.detail = str_(r.Detail); return o; })
+  var list = rows_('ExamResult').map(function (r) { var o = examResultObj_(r); if (empId) o.detail = str_(r.Detail); return o; })
     .filter(function (o) { return (!empId || o.empId === empId) && (!skill || o.skill === skill); });
   list.sort(function (a, b) { return b.ts.localeCompare(a.ts); });
   return { ok: true, results: list.slice(0, 500) };
