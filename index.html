@@ -17,8 +17,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=28">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=28">
+  <link rel="stylesheet" href="assets/css/app.css?v=29">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=29">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -602,6 +602,23 @@
   <dialog id="examDlg" class="dlg dlg-wide"><div class="dlg-body" id="examDlgBody"></div></dialog>
 
   <!-- ============ CHANGE PIN ============ -->
+  <dialog id="packLockDlg" class="dlg pk-lock">
+    <form class="dlg-body" id="packLockForm" autocomplete="off">
+      <div class="pkl-ico"><svg viewBox="0 0 24 24" class="ico"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+      <h2>ใส่รหัสเข้าหน้าสแกนแพ็ค</h2>
+      <div class="muted">ใส่ครั้งเดียว ใช้ได้จนกว่าจะปิดแอพ</div>
+      <div class="pkl-dots" id="pklDots"></div>
+      <input id="pklInput" class="pkl-input" type="hidden">
+      <div id="pklErr" class="err" hidden>รหัสไม่ถูกต้อง</div>
+      <div class="pkl-pad" id="pklPad">
+        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+        <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+        <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+        <button type="button" data-k="C" class="pkl-fn">ล้าง</button><button type="button" data-k="0">0</button><button type="button" data-k="B" class="pkl-fn" aria-label="ลบ">⌫</button>
+      </div>
+      <div class="row gap-s end"><button type="button" class="btn btn-ghost" id="pklCancel">ยกเลิก</button><button class="btn btn-primary" type="submit">เข้า</button></div>
+    </form>
+  </dialog>
   <dialog id="pinDlg" class="dlg">
     <form class="dlg-body" id="pinForm" autocomplete="off">
       <h2>เปลี่ยนรหัสผ่าน</h2>
@@ -628,13 +645,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=28"></script>
-  <script src="assets/js/mobile.js?v=28"></script>
-  <script src="assets/js/api.js?v=28"></script>
-  <script src="assets/js/report-pdf.js?v=28"></script>
-  <script src="assets/js/app.js?v=28"></script>
-  <script src="assets/js/history.js?v=28"></script>
-  <script src="assets/js/exam.js?v=28"></script>
+  <script src="assets/js/config.js?v=29"></script>
+  <script src="assets/js/mobile.js?v=29"></script>
+  <script src="assets/js/api.js?v=29"></script>
+  <script src="assets/js/report-pdf.js?v=29"></script>
+  <script src="assets/js/app.js?v=29"></script>
+  <script src="assets/js/history.js?v=29"></script>
+  <script src="assets/js/exam.js?v=29"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
