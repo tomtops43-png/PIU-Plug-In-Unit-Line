@@ -1091,6 +1091,7 @@
   // ---------- documents (any DocType) ----------
   const DOC_TYPES = {
     OWS: { th: "OWS ขั้นตอนการทำงาน", en: "Operator Work Sheet", c: "ows" },
+    DRILL: { th: "OWS เจาะรู (ก่อน ST.01)", en: "Drilling pre-process", c: "ows" },
     WI: { th: "Work Instruction", en: "WI", c: "wi" },
     FP: { th: "First Piece Checklist", en: "First Piece", c: "fp" },
     OK1ST: { th: "OK First Part", en: "OK 1st Part / Reverse FMEA", c: "ok" },
@@ -1100,6 +1101,7 @@
     DAILY: { th: "ใบตรวจเช็คประจำวัน", en: "Daily check sheet", c: "daily" },
     SAFETY: { th: "ป้ายเตือน / ความปลอดภัย", en: "Safety", c: "safe" },
     EQUIP: { th: "อุปกรณ์ / เครื่องมือ", en: "Equipment list", c: "eq" },
+    WIRING: { th: "Wiring diagram / ผังการเดินสาย", en: "Wiring", c: "flow" },
     FLOW: { th: "Flow chart / ลำดับงาน", en: "Process flow", c: "flow" },
     PFMEA: { th: "PFMEA / Control Plan", en: "PFMEA", c: "fmea" }
   };
