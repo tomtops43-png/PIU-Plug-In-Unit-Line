@@ -4,7 +4,7 @@
   - No element may make the page wider than the screen (iOS zooms the whole app out). Grid/flex children need `min-width: 0`; wide tables go inside `.table-wrap`.
   - Inputs must stay >= 16 px on phones (otherwise iOS zooms in on focus).
   - Touch targets >= 44 px.
-  - New main menus: add the button to `#mainNav` in `index.html`; the phone bottom bar / "เมนู" sheet copies it automatically (`assets/js/mobile.js`). Add a short label to `SHORT` in `mobile.js`.
+  - New main menus: add the button inside the matching `.nav-group` of `#mainNav` in `index.html` (PC = grouped side bar, foldable / mini icons; add a new `.nav-group` with a `.nav-gt` title for a new kind of work). The phone bottom bar / "เมนู" sheet copies the groups automatically (`assets/js/mobile.js`). Add a short label to `SHORT` in `mobile.js` and a permission key `m_<view>` (PERM_GROUPS in `api.js` = PERM_DEFAULT in `Code.gs`).
   - New dialogs: use `<dialog class="dlg">`; on phones it becomes a bottom sheet automatically.
 - Phone layer lives in `assets/css/mobile.css` + `assets/js/mobile.js` (splash, loading bar, pull-to-refresh, bottom tab bar, install hint).
 - When a JS/CSS file changes, bump `?v=N` in `index.html` and `CACHE` in `sw.js`.

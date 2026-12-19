@@ -59,6 +59,7 @@
 
   // ---------------- bottom tab bar + menu sheet ----------------
   const PRIMARY = ["pack", "line", "plan", "andon"];
+  // new main menu: add its button to a .nav-group in #mainNav (index.html) and a short label here
   const SHORT = { pack: "สแกนแพ็ค", line: "ไลน์ผลิต", plan: "แผนผลิต", ng: "NG / ซ่อม", andon: "Andon", history: "วิเคราะห์", report: "รายงาน", docs: "เอกสาร", skill: "Skill Matrix", exam: "ข้อสอบ", team: "พนักงาน" };
   const MENU_ICO = '<svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';
 
@@ -94,7 +95,17 @@
 
     const grid = document.getElementById("sheetGrid");
     if (grid) {
-      grid.innerHTML = btns.map((b, i) => `<button type="button" data-go="${b.dataset.view}" class="${b.dataset.view === cur ? "on" : ""}${b.classList.contains("locked") ? " locked" : ""}" style="--i:${i}"><span class="sg-ico">${iconOf(b)}</span><span class="sg-lbl">${(b.querySelector("span") || {}).textContent || b.dataset.view}</span>${badgeOf(b)}</button>`).join("");
+      // same groups as the PC side bar (#mainNav .nav-group), each with its own heading and colour
+      let i = 0;
+      const tile = (b) => `<button type="button" data-go="${b.dataset.view}" class="${b.dataset.view === cur ? "on" : ""}${b.classList.contains("locked") ? " locked" : ""}" style="--i:${i++}"><span class="sg-ico">${iconOf(b)}</span><span class="sg-lbl">${(b.querySelector("span") || {}).textContent || b.dataset.view}</span>${badgeOf(b)}</button>`;
+      const groups = Array.from(document.querySelectorAll("#mainNav .nav-group"));
+      const loose = btns.filter((b) => !b.closest(".nav-group"));
+      grid.innerHTML = groups.map((g) => {
+        const gb = btns.filter((b) => g.contains(b));
+        if (!gb.length) return "";
+        const t = g.querySelector(".nav-gt-txt");
+        return `<section class="sg-sec" data-g="${g.dataset.group}"><h4>${t ? t.textContent : ""}</h4><div class="sg-tiles">${gb.map(tile).join("")}</div></section>`;
+      }).join("") + (loose.length ? `<section class="sg-sec"><div class="sg-tiles">${loose.map(tile).join("")}</div></section>` : "");
     }
   }
 
