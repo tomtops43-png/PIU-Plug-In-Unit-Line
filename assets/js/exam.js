@@ -92,6 +92,12 @@
   // ADMIN = ผู้สร้าง/ดูแลเว็บ ไม่ใช่พนักงานไลน์ จึงไม่อยู่ใน Skill Matrix และไม่เป็นผู้สอบ
   const isAdmin = (u) => String((u && u.role) || "").toUpperCase() === "ADMIN";
   // levels of the model chosen on the matrix (X.mdl: ALL = combined view of every model)
+  // practical only after the written exam of that skill is passed (A + C reaches L1)
+  const wPassed = (empId, skill) => {
+    const x = ((X.sm && X.sm.levels) || {})[String(empId)]; const l = x && x[skill]; if (!l || !l.wDate) return false;
+    const set = settings(X.data || X.sm), mx = (l.a == null ? 0 : set.A_MAX) + (l.c == null ? 0 : set.C_MAX);
+    return !!mx && 100 * ((l.a || 0) + (l.c || 0)) / mx >= set.L1_MIN;
+  };
   const levelsFor = (d) => (X.mdl && X.mdl !== "ALL" && d.levelsM ? d.levelsM[X.mdl] || {} : d.levels || {});
   function matrixRows() {
     const d = X.sm, skills = skillsOf(d.config), pos = {};
@@ -360,7 +366,7 @@
           <div class="exh-ph">${(r.photos || []).map((p) => `<a href="${esc(/^data:/.test(p) ? "#" : p)}" target="_blank" rel="noopener"><img src="${esc(thumb(p))}" alt="รูปหลักฐาน" loading="lazy"></a>`).join("") || `<span class="muted small">ไม่มีรูป</span>`}</div>
           <div class="row gap-s"><button class="btn btn-ghost btn-s" data-print="${i}">🖨 ใบผลสอบ</button><span class="muted small mono">${esc(r.examId)}</span></div>
         </div>`).join("") : `<div class="empty">ยังไม่เคยสอบทักษะนี้</div>`}
-      <div class="row gap-s end mt">${canExam ? `<button class="btn btn-primary" id="exDlgStart">สอบข้อเขียน ${esc(sk.key)}</button>${nopOf(X.sm || X.data).includes(skill) ? "" : `<button class="btn btn-primary" id="exDlgStartB">สอบปฏิบัติ ${esc(sk.key)}</button>`}` : ""}<button class="btn btn-ghost" id="exDlgClose">ปิด</button></div>`;
+      <div class="row gap-s end mt">${canExam ? `<button class="btn btn-primary" id="exDlgStart">สอบข้อเขียน ${esc(sk.key)}</button>${nopOf(X.sm || X.data).includes(skill) || !wPassed(u.empId, skill) ? "" : `<button class="btn btn-primary" id="exDlgStartB">สอบปฏิบัติ ${esc(sk.key)}</button>`}` : ""}<button class="btn btn-ghost" id="exDlgClose">ปิด</button></div>`;
     $("#exDlgClose").onclick = () => dlg.close();
     const st = $("#exDlgStart"); if (st) st.onclick = () => { dlg.close(); startFor(u, skill, "W"); };
     const stb = $("#exDlgStartB"); if (stb) stb.onclick = () => { dlg.close(); startFor(u, skill, "B"); };
@@ -415,8 +421,9 @@
   // default skills for a practical session: what the position must pass + any pending, limited to skills that have checklist items for the model
   function defBSkills(d, position, model, extra, empId) {
     const avail = bSkillsAvail(d, position, model), pos = positionsOf(d.config).find((x) => x.key === position), need = needFor(d, pos, empId, position);
-    const base = need.length ? avail.filter((k) => need.includes(k)) : avail.slice();
-    (extra || []).forEach((k) => { if (avail.includes(k) && !base.includes(k)) base.push(k); });
+    let base = need.length ? avail.filter((k) => need.includes(k)) : avail.slice();
+    if (empId) base = base.filter((k) => wPassed(empId, k));
+    (extra || []).forEach((k) => { if (avail.includes(k) && !base.includes(k) && (!empId || wPassed(empId, k))) base.push(k); });
     return base;
   }
   // practical checklist of one session: same station + same wording from different skills = ONE line (carries every pid)
@@ -463,7 +470,7 @@
     const nA = pool("A"), nC = pool("C");
     // practical = one session per model (assemble the whole unit): which skills have checklist items for this position + model
     const specificModel = f.model && f.model !== "ALL";
-    const avail = specificModel ? bSkillsAvail(d, f.position, f.model) : [];
+    const avail = specificModel ? bSkillsAvail(d, f.position, f.model).filter((k) => !cand || wPassed(cand.empId, k)) : [];
     if (!Array.isArray(f.bskills) || f.bsig !== f.empId + "|" + f.position + "|" + f.model) { f.bskills = need.length ? avail.filter((k) => need.includes(k)) : avail.slice(); if (pre.skill && avail.includes(pre.skill) && !f.bskills.includes(pre.skill)) f.bskills.push(pre.skill); f.bsig = f.empId + "|" + f.position + "|" + f.model; }
     f.bskills = f.bskills.filter((k) => avail.includes(k));
     const nB = specificModel ? bItems(d, f.position, f.model, f.bskills).length : 0;
@@ -498,7 +505,7 @@
         <div class="card-head"><h3>🛠 สอบปฏิบัติ (B) ประกอบทั้งชิ้น</h3><span class="muted small">สอบ 1 ครั้งต่อรุ่น: ให้พนักงานประกอบให้ดูทั้งชิ้น ผู้ประเมินเช็คตามสถานี คะแนนไปเติมให้แต่ละทักษะเอง</span></div>
         ${specificModel ? `<label class="lbl">ทักษะที่ให้คะแนนในรอบนี้ <span class="muted small">(เริ่มต้น = ทักษะที่ตำแหน่งนี้ต้องผ่าน · แตะเพื่อเพิ่ม / เอาออก)</span></label>
           <div class="ex-skills" id="exBSkills">${avail.filter((k) => vis(k) || f.bskills.includes(k)).map((k) => { const sk = skills.find((x) => x.key === k) || { key: k, name: k };
-            return `<button data-v="${esc(k)}" class="${f.bskills.includes(k) ? "on" : ""}" style="--c:${catColor(sk.category)}"><b>${esc(k)}</b><span>${esc(sk.nameTH || sk.name)}</span>${need.includes(k) ? `<i class="star">★</i>` : ""}${sk.cc ? `<i class="cc">CC</i>` : ""}</button>`; }).join("") || `<div class="empty">ไม่มีหัวข้อปฏิบัติสำหรับตำแหน่ง / รุ่นนี้</div>`}</div>
+            return `<button data-v="${esc(k)}" class="${f.bskills.includes(k) ? "on" : ""}" style="--c:${catColor(sk.category)}"><b>${esc(k)}</b><span>${esc(sk.nameTH || sk.name)}</span>${need.includes(k) ? `<i class="star">★</i>` : ""}${sk.cc ? `<i class="cc">CC</i>` : ""}</button>`; }).join("") || `<div class="empty">ยังไม่มีทักษะที่สอบข้อเขียนผ่าน (ต้องผ่านข้อเขียนก่อนจึงสอบปฏิบัติได้) หรือไม่มีหัวข้อปฏิบัติสำหรับตำแหน่ง / รุ่นนี้</div>`}</div>
           <div class="ex-pool">เช็คลิสต์รอบนี้ <b>${nB}</b> หัวข้อ จาก ${f.bskills.length} ทักษะ · สถานีที่เกี่ยวข้อง: ${esc(bStations(d, f.position, f.model, f.bskills).join(", ") || "-")}</div>`
           : `<div class="ex-pool">เลือก <b>รุ่น</b> ที่จะประกอบ (KSB100 หรือ KSB125) ด้านบนก่อน</div>`}
         <div class="row gap-s end mt"><button class="btn btn-primary btn-lg" id="exGoB" ${!nB ? "disabled" : ""}>เริ่มสอบปฏิบัติ ▶</button></div>
@@ -560,7 +567,7 @@
     const ent = (emp, u) => (by[emp] = by[emp] || { emp, u: u || byU(emp) || { empId: emp, name: emp, position: "" }, skills: [], tags: [], models: [], ids: [] });
     // 1) written part done, practical still missing
     const lv = (X.sm && X.sm.levels) || {};
-    Object.keys(lv).forEach((emp) => Object.keys(lv[emp]).forEach((k) => { const x = lv[emp][k], u = byU(emp); if (x.pending === "B" && u) { const e = ent(emp, u); e.skills.push(k); } }));
+    Object.keys(lv).forEach((emp) => Object.keys(lv[emp]).forEach((k) => { const x = lv[emp][k], u = byU(emp); if (x.pending === "B" && u && wPassed(emp, k)) { const e = ent(emp, u); e.skills.push(k); } }));
     // 2) scheduled by a leader (employee + model)
     X.queue.forEach((q) => { const e = ent(q.empId, byU(q.empId) || { empId: q.empId, name: q.name, position: q.position }); if (q.skill) e.skills.push(q.skill); if (q.model && !e.models.includes(q.model)) e.models.push(q.model); e.ids.push(q.id); e.tags.push(q.due ? "นัด " + q.due : "เข้าคิว"); });
     const rows = Object.values(by).map((e) => Object.assign(e, { skills: Array.from(new Set(e.skills)), acts: [] }));
@@ -1003,7 +1010,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
       const cc = !!((w && w.ccFail) || (b && b.ccFail)), lv = levelOf({ a: w ? w.a : null, b: b ? b.b : null, c: w ? w.c : null }, set, !!(b && b.taught), cc);
       const date = [w && w.date, b && b.date].filter(Boolean).sort()[0] || any.date; let exp = "";
       if (months) { const x = new Date(date + "T00:00:00"); x.setMonth(x.getMonth() + months); exp = A().API.ymd(x); }
-      (levels[any.empId] = levels[any.empId] || {})[any.skill] = { level: lv.level, total: lv.total, date, examId: (b || w).examId, expires: exp, expired: !!exp && exp < today, cc, pending, wDate: w ? w.date : "", bDate: b ? b.date : "" };
+      (levels[any.empId] = levels[any.empId] || {})[any.skill] = { level: lv.level, total: lv.total, date, examId: (b || w).examId, expires: exp, expired: !!exp && exp < today, cc, pending, a: w ? w.a : null, b: b ? b.b : null, c: w ? w.c : null, wDate: w ? w.date : "", bDate: b ? b.date : "" };
     });
     return levels;
   }
