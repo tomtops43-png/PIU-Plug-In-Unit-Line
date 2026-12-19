@@ -104,13 +104,44 @@
 
   // ---------------- roles + skill matrix (same rules as gas/Code.gs) ----------------
   const ROLE_TH = { OP: "พนักงาน", LEADER: "หัวหน้าไลน์", QC: "QC", ADMIN: "ผู้ดูแลระบบ" };
-  const PERM = {
-    trace: ["OP", "LEADER", "QC", "ADMIN"], daily: ["OP", "LEADER", "QC", "ADMIN"],
-    andon_open: ["OP", "LEADER", "QC", "ADMIN"], andon_close: ["OP", "LEADER", "QC", "ADMIN"],
-    fp: ["QC", "LEADER", "ADMIN"], ng: ["LEADER", "QC", "ADMIN"], plan: ["LEADER", "ADMIN"],
-    report: ["LEADER", "QC", "ADMIN"], settings: ["ADMIN"], user: ["ADMIN"], model: ["ADMIN"],
-    exam: ["LEADER", "QC", "ADMIN"], examq: ["LEADER", "QC", "ADMIN"], exambank: ["ADMIN"], skillreq: ["LEADER", "ADMIN"], examedit: ["ADMIN"]
-  };
+  // Every permission an ADMIN can switch on/off per role (page "พนักงาน" > ตั้งค่าสิทธิ์) or per person (user dialog).
+  // m_* = menus, the rest = actions checked again by gas/Code.gs. ADMIN always has everything (cannot lock itself out).
+  // Defaults below are used until the RolePerm sheet has a row for that role. Keep in step with PERM_DEFAULT in Code.gs.
+  const ALL4 = ["OP", "LEADER", "QC", "ADMIN"];
+  const PERM_GROUPS = [
+    { key: "menu", th: "เมนูที่เห็น", items: [
+      ["m_pack", "สแกนแพ็ค", ALL4], ["m_line", "ไลน์ผลิต", ALL4], ["m_plan", "แผน / ผลผลิต", ALL4], ["m_ng", "NG / ซ่อม", ALL4],
+      ["m_andon", "Andon / หยุดไลน์", ALL4], ["m_history", "วิเคราะห์ / ย้อนหลัง", ALL4], ["m_report", "รายงาน", ["LEADER", "QC", "ADMIN"]],
+      ["m_docs", "เอกสาร", ALL4], ["m_skill", "Skill Matrix", ALL4], ["m_exam", "ข้อสอบ", ALL4], ["m_team", "พนักงาน", ALL4]] },
+    { key: "work", th: "บันทึกงานในไลน์", items: [
+      ["trace", "สแกนแพ็ค / สแกน Serial", ALL4], ["daily", "Daily Check", ALL4], ["andon_open", "เรียก Andon", ALL4], ["andon_close", "ปิด Andon", ALL4],
+      ["fp", "บันทึก First Piece", ["QC", "LEADER", "ADMIN"]], ["ng", "บันทึก NG / ซ่อม", ["LEADER", "QC", "ADMIN"]], ["plan", "ตั้งแผนผลิต", ["LEADER", "ADMIN"]]] },
+    { key: "exam", th: "ข้อสอบ / ทักษะ", items: [
+      ["exam", "คุมสอบ / บันทึกผลสอบ", ["LEADER", "QC", "ADMIN"]], ["examq", "จัดคิวสอบปฏิบัติ", ["LEADER", "QC", "ADMIN"]],
+      ["skillreq", "ตั้งทักษะที่ต้องสอบ", ["LEADER", "ADMIN"]], ["examedit", "แก้ไขผลสอบย้อนหลัง", ["ADMIN"]], ["exambank", "นำเข้าคลังข้อสอบ", ["ADMIN"]]] },
+    { key: "admin", th: "ผู้ดูแลระบบ", items: [
+      ["user", "เพิ่ม / แก้ไขพนักงาน", ["ADMIN"]], ["model", "ผูกบาร์โค้ดรุ่น", ["ADMIN"]], ["settings", "ตั้งค่าระบบ (URL / Token)", ["ADMIN"]]] }
+  ];
+  const PERM_KEYS = [], PERM_LABEL = {}, PERM = {};
+  PERM_GROUPS.forEach((g) => g.items.forEach(([k, th, roles]) => { PERM_KEYS.push(k); PERM_LABEL[k] = th; PERM[k] = roles; }));
+  PERM.report = PERM.m_report; PERM_LABEL.report = PERM_LABEL.m_report; // old name
+  const defaultPerms = (role) => PERM_KEYS.filter((k) => PERM[k].includes(role));
+  // role -> list of keys, from the RolePerm sheet (bootstrap). Missing role = defaults.
+  let rolePerms = {};
+  function setRolePerms(map) { rolePerms = map && typeof map === "object" ? map : {}; }
+  const getRolePerms = () => rolePerms;
+  function parsePerms(v) { // "" / undefined = follow the role, "-" or [] = nothing
+    if (v === undefined || v === null || v === "") return null;
+    const list = Array.isArray(v) ? v : String(v).split(/[,;\s]+/);
+    return list.map((x) => String(x).trim()).filter((x) => PERM_KEYS.includes(x));
+  }
+  const rolePermList = (role) => (role === "ADMIN" ? PERM_KEYS.slice() : parsePerms(rolePerms[role]) || defaultPerms(role));
+  function effPerms(u) {
+    if (!u) return [];
+    const role = normRole(u.role);
+    if (role === "ADMIN") return PERM_KEYS.slice();
+    return parsePerms(u.perms) || rolePermList(role);
+  }
   function normRole(v) {
     const s = String(v || "").toUpperCase();
     if (/ADMIN|ผู้ดูแล/.test(s)) return "ADMIN";
@@ -125,11 +156,11 @@
     return s.split(/[,;\s/]+/).filter(Boolean).map((x) => { const m = x.toUpperCase().match(/^(?:ST\.?)?0*(\d{1,2})$/); return m ? "ST." + m[1].padStart(2, "0") : x.toUpperCase(); });
   }
   const normUser = (u) => u && Object.assign({}, u, { role: normRole(u.role), stations: normStations(u.stations) });
-  const can = (u, what) => !!u && (PERM[what] || ["ADMIN"]).includes(normRole(u.role));
+  const can = (u, what) => { if (!u) return false; if (what === "report") what = "m_report"; return normRole(u.role) === "ADMIN" || effPerms(u).includes(what); };
   const canStation = (u, st) => !!u && (normRole(u.role) !== "OP" || normStations(u.stations).includes("ALL") || normStations(u.stations).includes(st));
   function permError(u, kind, d) {
     if (!u) return "ผู้ใช้ " + (d.empId || "") + " ไม่มีสิทธิ์บันทึก";
-    if (!can(u, kind)) return `${u.name} (${ROLE_TH[normRole(u.role)]}) ไม่มีสิทธิ์ทำรายการนี้ ต้องเป็น ${PERM[kind].map((r) => ROLE_TH[r]).join(" / ")}`;
+    if (!can(u, kind)) return `${u.name} (${ROLE_TH[normRole(u.role)]}) ไม่มีสิทธิ์ "${PERM_LABEL[kind] || kind}" ให้ผู้ดูแลระบบเปิดสิทธิ์ที่หน้า พนักงาน`;
     if (kind === "trace" && d.mode !== "PACK" && !canStation(u, d.station)) return `${u.name} ยังไม่ผ่านการอบรมสถานี ${d.station} (ดูคอลัมน์ Stations ในชีต Users)`;
     return "";
   }
@@ -139,7 +170,7 @@
   const Demo = {
     db() { return Object.assign({ daily: [], fp: [], trace: [], ng: [], plan: [], downtime: [] }, LS.get(K.demo, {})); },
     save(db) { LS.set(K.demo, db); },
-    bootstrap() { return { ok: true, master: window.PIU_DEMO.master, docs: window.PIU_DEMO.docs, demo: true }; },
+    bootstrap() { return { ok: true, master: window.PIU_DEMO.master, docs: window.PIU_DEMO.docs, rolePerms: LS.get(K.demo + ".perm", {}), demo: true }; },
     // DEMO pins: sample users start with 1234, users added in DEMO set their own on first login
     login(empId, pin, newPin) {
       const id = String(empId).trim();
@@ -178,6 +209,14 @@
     },
     users() { return { ok: true, users: window.PIU_DEMO.users.map((u) => Object.assign({ active: true }, normUser(u))) }; },
     submit(job) {
+      if (job.kind === "roleperm") { // DEMO: role permissions in localStorage
+        const actor = normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId)));
+        if (!actor || actor.role !== "ADMIN") return { ok: false, error: "ตั้งค่าสิทธิ์ได้เฉพาะผู้ดูแลระบบ" };
+        const m = LS.get(K.demo + ".perm", {}), role = normRole(job.data.role);
+        if (job.data.perms === null) delete m[role]; else m[role] = (parsePerms(job.data.perms) || []).join(",") || "-";
+        LS.set(K.demo + ".perm", m); setRolePerms(m);
+        return { ok: true, warnings: [], rolePerms: m };
+      }
       if (job.kind === "user") { // DEMO: edit the sample list in memory
         const actor = normUser(window.PIU_DEMO.users.find((x) => x.empId === String(job.data.empId)));
         if (!can(actor, "user")) return { ok: false, error: "เพิ่ม / แก้ไขพนักงานได้เฉพาะผู้ดูแลระบบ (DEMO: เข้าสู่ระบบด้วย 9999)" };
@@ -443,7 +482,7 @@
 
   window.PIU_API = {
     LS, K, uid, isDemo, needSetup, connectLink, apiUrl, token, evalItem, ymd, hm, stationIndex,
-    ROLE_TH, PERM, normRole, normStations, normUser, can, canStation,
+    ROLE_TH, PERM, PERM_GROUPS, PERM_KEYS, PERM_LABEL, defaultPerms, setRolePerms, getRolePerms, rolePermList, parsePerms, effPerms, normRole, normStations, normUser, can, canStation,
     users: () => read("users", {}, "users"),
     setApi(url, tok) { LS.set(K.url, (url || "").trim()); LS.set(K.token, (tok || "").trim()); },
     bootstrap: () => read("bootstrap", {}, "bootstrap"),

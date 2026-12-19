@@ -85,7 +85,9 @@
     $("#userPill").classList.toggle("logged", !!S.user);
     const r = S.user && API.normRole(S.user.role);
     $("#userRole").hidden = !r; $("#userRole").textContent = r || ""; $("#userRole").className = "role-tag r-" + (r || "");
-    $$("#mainNav [data-view=report]").forEach((b) => b.classList.toggle("locked", !API.can(S.user, "report")));
+    // menus follow the role / personal permissions (ADMIN sets them on page พนักงาน)
+    $$("#mainNav [data-view]").forEach((b) => { b.hidden = !!S.user && !API.can(S.user, "m_" + b.dataset.view); });
+    if (S.user && S.view && !viewOk(S.view)) { const f = firstView(); if (f) setView(f); }
     if (S.station) renderSkillWarn();
   }
   function renderSkillWarn() {
@@ -480,8 +482,11 @@
     $("#pklCancel").onclick = () => $("#packLockDlg").close();
   }
 
+  const viewOk = (v) => !S.user || API.can(S.user, "m_" + v);
+  const firstView = () => ($$("#mainNav [data-view]").find((b) => viewOk(b.dataset.view)) || {}).dataset?.view;
   function setView(v) {
-    if (v === "report" && !requireUser(() => setView("report"), "report")) return;
+    if (v === "report" && !requireUser(() => setView("report"), "m_report")) return;
+    if (!viewOk(v)) { toast(`${S.user.name} ไม่มีสิทธิ์เปิดเมนู ${API.PERM_LABEL["m_" + v] || v}`, "warn"); const f = firstView(); if (f && f !== v) setView(f); return; }
     if (v === "pack" && !packOk()) { openPackLock(); return; }
     S.view = v; LS.set("piu.view", v);
     if (v === "pack") setTimeout(() => $("#pkInput").focus(), 80);
@@ -1148,15 +1153,16 @@
   }
 
   // ---------- team / skill matrix ----------
-  const ROLE_DESC = {
-    OP: "สแกน Serial (เฉพาะสถานีที่ผ่านอบรม), Daily Check, เรียก/ปิด Andon, ดู OWS และเอกสาร",
-    LEADER: "ทุกอย่างของพนักงาน + First Piece, ตั้งแผนผลิต, บันทึกซ่อม NG, รายงาน / Export",
-    QC: "ทุกอย่างของพนักงาน + First Piece, ตัดสิน NG (ซ่อม / Hold / Scrap), รายงาน",
-    ADMIN: "ทุกเมนู + ตั้งค่า URL / Token"
-  };
+  // short summary of what each role may do (from the role permissions, not counting menus)
+  function roleSummary(r) {
+    if (r === "ADMIN") return "ได้ทุกสิทธิ์เสมอ (ทุกเมนู + ตั้งค่าระบบ + ตั้งค่าสิทธิ์)";
+    const list = API.rolePermList(r);
+    const menus = list.filter((k) => k.startsWith("m_")).length, acts = list.filter((k) => !k.startsWith("m_"));
+    return `เห็น ${menus}/${API.PERM_KEYS.filter((k) => k.startsWith("m_")).length} เมนู · ` + (acts.length ? acts.map((k) => API.PERM_LABEL[k]).join(", ") : "ดูอย่างเดียว");
+  }
   const ROLE_SORT = ["ADMIN", "LEADER", "QC", "OP"];
   async function loadTeam(force) {
-    $("#roleLegend").innerHTML = Object.keys(ROLE_DESC).map((r) => `<div><b><span class="role-tag r-${r}">${r}</span> ${esc(API.ROLE_TH[r])}</b>${esc(ROLE_DESC[r])}</div>`).join("");
+    $("#roleLegend").innerHTML = ["OP", "LEADER", "QC", "ADMIN"].map((r) => `<div><b><span class="role-tag r-${r}">${r}</span> ${esc(API.ROLE_TH[r])}</b>${esc(roleSummary(r))}</div>`).join("");
     if (!S.team || force) {
       $("#teamTable").innerHTML = `<tr><td class="empty">กำลังโหลด...</td></tr>`;
       try { S.team = (await API.users()).users || []; }
@@ -1166,9 +1172,12 @@
     const isAdmin = API.can(S.user, "user");
     $("#teamFirst").hidden = S.team.length > 0;
     $("#teamAdd").hidden = !(isAdmin || !S.team.length);
+    $("#teamPerm").hidden = !(S.user && API.normRole(S.user.role) === "ADMIN");
+    const me = S.user && S.team.find((t) => String(t.empId) === String(S.user.empId));
+    if (me && (me.perms || "") !== (S.user.perms || "")) { S.user = API.normUser(Object.assign({}, S.user, { perms: me.perms || "" })); LS.set("piu.user", S.user); renderUser(); }
     const rows = S.team.map(API.normUser).sort((a, b) => ROLE_SORT.indexOf(a.role) - ROLE_SORT.indexOf(b.role) || String(a.empId).localeCompare(String(b.empId)));
     $("#teamTable").innerHTML = `<thead><tr><th>รหัส</th><th>ชื่อ</th><th>Role</th>${sts.map((c) => `<th>${esc(c)}</th>`).join("")}<th>อบรมเมื่อ</th></tr></thead><tbody>` +
-      (rows.length ? rows.map((u) => `<tr class="${u.active === false ? "off" : ""} ${isAdmin ? "editable" : ""}" data-emp="${esc(u.empId)}"><td class="mono">${esc(u.empId)}</td><td>${esc(u.name)}${u.hasPin === false && u.active !== false ? `<span class="tag-nopin">ยังไม่ตั้งรหัส</span>` : ""}</td><td><span class="role-tag r-${u.role}">${u.role}</span></td>` +
+      (rows.length ? rows.map((u) => `<tr class="${u.active === false ? "off" : ""} ${isAdmin ? "editable" : ""}" data-emp="${esc(u.empId)}"><td class="mono">${esc(u.empId)}</td><td>${esc(u.name)}${u.hasPin === false && u.active !== false ? `<span class="tag-nopin">ยังไม่ตั้งรหัส</span>` : ""}</td><td><span class="role-tag r-${u.role}">${u.role}</span>${u.role !== "ADMIN" && API.parsePerms(u.perms) ? `<span class="tag-custom" title="กำหนดสิทธิ์เฉพาะคน">กำหนดเอง</span>` : ""}</td>` +
         sts.map((c) => API.canStation(u, c) ? `<td class="yes">✓</td>` : `<td class="no">·</td>`).join("") + `<td class="mono">${esc(u.trainedDate || "")}</td></tr>`).join("")
         : `<tr><td colspan="${sts.length + 4}" class="empty">ยังไม่มีรายชื่อในชีต Users</td></tr>`) + "</tbody>";
   }
@@ -1179,6 +1188,7 @@
     const first = !(S.team || []).length;
     if (!first && !requireUser(() => openUserDlg(u), "user")) return;
     userEdit = u ? API.normUser(u) : { empId: "", name: "", role: first ? "ADMIN" : "OP", stations: ["ALL"], trainedDate: "", active: true, position: "" };
+    userEdit.custom = API.parsePerms(userEdit.perms); // null = follow the role
     $("#userDlgTitle").textContent = u ? "แก้ไขพนักงาน" : first ? "สร้างผู้ดูแลระบบคนแรก" : "เพิ่มพนักงาน";
     $("#uId").value = userEdit.empId; $("#uId").readOnly = !!u; $("#uName").value = userEdit.name || "";
     $("#uTrained").value = String(userEdit.trainedDate || "").slice(0, 10);
@@ -1196,6 +1206,13 @@
     if (userEdit.position && !posList.some((p) => p.key === userEdit.position)) posList.push({ key: userEdit.position, name: userEdit.position });
     $("#uPosition").innerHTML = `<button type="button" data-pos="" class="${!userEdit.position ? "on" : ""}">ไม่ระบุ</button>` +
       posList.map((p) => `<button type="button" data-pos="${esc(p.key)}" class="${userEdit.position === p.key ? "on" : ""}">${esc(p.name)}</button>`).join("");
+    // permissions: follow the role, or a personal set ("รีเซ็ตตาม Role" goes back)
+    const adm = userEdit.role === "ADMIN";
+    $("#uPermBox").hidden = first;
+    $("#uPermReset").hidden = adm || !userEdit.custom;
+    $("#uPermMode").className = "perm-mode" + (userEdit.custom && !adm ? " custom" : "");
+    $("#uPermMode").textContent = adm ? "ADMIN ได้ทุกสิทธิ์" : userEdit.custom ? "กำหนดเฉพาะคนนี้" : "ตาม Role " + userEdit.role;
+    $("#uPermGrid").innerHTML = permGridHtml(adm ? API.PERM_KEYS : userEdit.custom || API.rolePermList(userEdit.role), adm);
     const all = userEdit.stations.includes("ALL");
     $("#uStations").innerHTML = `<button type="button" data-st="ALL" class="${all ? "on" : ""}">ทุกสถานี</button>` +
       S.stations.map((x) => `<button type="button" data-st="${esc(x.code)}" class="${!all && userEdit.stations.includes(x.code) ? "on" : ""}">${esc(x.code)}</button>`).join("");
@@ -1204,6 +1221,9 @@
     e.preventDefault();
     const x = { empId: $("#uId").value.trim(), name: $("#uName").value.trim(), role: userEdit.role, stations: userEdit.stations.length ? userEdit.stations : ["ALL"],
                 trainedDate: $("#uTrained").value, active: userEdit.active !== false, resetPin: !!userEdit.empId && $("#uResetPin").checked, position: userEdit.position || "" };
+    // a personal set equal to the role's is stored as "follow the role", so later role changes still reach this person
+    const c = userEdit.custom, rp = API.rolePermList(x.role);
+    x.perms = x.role === "ADMIN" || !c || (c.length === rp.length && c.every((k) => rp.includes(k))) ? "" : c.join(",") || "-";
     if (!x.empId || !x.name) return;
     if (!userEdit.empId && (S.team || []).some((t) => String(t.empId) === x.empId)) { $("#userErr").textContent = "รหัสนี้มีอยู่แล้ว แตะที่แถวในตารางเพื่อแก้ไข"; $("#userErr").hidden = false; return; }
     $("#userSave").disabled = true;
@@ -1219,6 +1239,80 @@
     finally { $("#userSave").disabled = false; }
   }
 
+  // ---------- permission grid (user dialog + role dialog) ----------
+  const PERM_ICO = {
+    work: '<path d="M4 4h16v16H4z"/><path d="M8 12l3 3 5-6"/>',
+    exam: '<path d="M7 3h10l3 3v15H4V3h3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+    admin: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5"/><path d="M18 3l1 2 2 .5-1.5 1.5.3 2-1.8-1-1.8 1 .3-2L15 5.5l2-.5z"/>'
+  };
+  function permIcon(g, k) {
+    if (g === "menu") { const b = $(`#mainNav [data-view="${k.slice(2)}"] svg`); if (b) return b.outerHTML; }
+    return `<svg viewBox="0 0 24 24" class="ico">${PERM_ICO[g] || PERM_ICO.work}</svg>`;
+  }
+  function permGridHtml(list, locked) {
+    const on = new Set(list);
+    return API.PERM_GROUPS.map((g) => {
+      const n = g.items.filter(([k]) => on.has(k)).length;
+      return `<div class="perm-group"><div class="perm-gh"><span>${esc(g.th)}</span><small>${n}/${g.items.length}</small>` +
+        (locked ? "" : `<button type="button" class="perm-all" data-pgroup="${g.key}">${n === g.items.length ? "ล้าง" : "เลือกทั้งหมด"}</button>`) + `</div>` +
+        `<div class="perm-grid">${g.items.map(([k, th]) => `<label class="perm-item${on.has(k) ? " on" : ""}"><input type="checkbox" data-perm="${k}"${on.has(k) ? " checked" : ""}${locked ? " disabled" : ""}><span class="pi-ico">${permIcon(g.key, k)}</span><span class="pi-lbl">${esc(th)}</span></label>`).join("")}</div></div>`;
+    }).join("");
+  }
+  // reads a grid after a tap; a "เลือกทั้งหมด / ล้าง" button toggles its group
+  function permGridPick(grid, e, list) {
+    const set = new Set(list);
+    const all = e.target.closest("[data-pgroup]");
+    if (all) {
+      const g = API.PERM_GROUPS.find((x) => x.key === all.dataset.pgroup);
+      const full = g.items.every(([k]) => set.has(k));
+      g.items.forEach(([k]) => (full ? set.delete(k) : set.add(k)));
+    } else {
+      const cb = e.target.closest("input[data-perm]"); if (!cb || cb.disabled) return null;
+      cb.checked ? set.add(cb.dataset.perm) : set.delete(cb.dataset.perm);
+    }
+    return API.PERM_KEYS.filter((k) => set.has(k));
+  }
+
+  // ---------- role permissions (ADMIN) ----------
+  let permEdit = null; // { role, sets: {OP: [...]|null(default)}, dirty: Set }
+  function openPermDlg() {
+    if (!requireUser(openPermDlg)) return;
+    if (API.normRole(S.user.role) !== "ADMIN") { toast("ตั้งค่าสิทธิ์ได้เฉพาะผู้ดูแลระบบ", "warn"); return; }
+    const rp = API.getRolePerms(), sets = {};
+    ["OP", "LEADER", "QC"].forEach((r) => (sets[r] = API.parsePerms(rp[r])));
+    permEdit = { role: (permEdit && permEdit.role) || "LEADER", sets, dirty: new Set() };
+    $("#permErr").hidden = true;
+    renderPermDlg();
+    $("#permDlg").showModal();
+  }
+  function renderPermDlg() {
+    const r = permEdit.role, adm = r === "ADMIN", own = permEdit.sets[r];
+    $$("#permRoles button").forEach((b) => b.classList.toggle("active", b.dataset.r === r));
+    $("#permRoleName").textContent = r + " · " + API.ROLE_TH[r];
+    $("#permMode").className = "perm-mode" + (own && !adm ? " custom" : "");
+    $("#permMode").textContent = adm ? "ได้ทุกสิทธิ์เสมอ แก้ไม่ได้" : own ? "ปรับแล้ว" : "ค่าเริ่มต้น";
+    $("#permDefault").hidden = adm || !own;
+    $("#permGrid").innerHTML = permGridHtml(adm ? API.PERM_KEYS : own || API.defaultPerms(r), adm);
+    $("#permSave").textContent = permEdit.dirty.size ? `บันทึก (${permEdit.dirty.size} Role)` : "บันทึก";
+  }
+  async function savePerms(e) {
+    e.preventDefault();
+    if (!permEdit.dirty.size) { $("#permDlg").close(); return; }
+    $("#permSave").disabled = true; $("#permErr").hidden = true;
+    try {
+      for (const r of permEdit.dirty) {
+        const list = permEdit.sets[r], def = API.defaultPerms(r);
+        const same = list && list.length === def.length && list.every((k) => def.includes(k));
+        const res = await API.submit("roleperm", { empId: S.user.empId, name: S.user.name, role: r, perms: !list || same ? null : list });
+        if (res.queued) throw new Error("ออฟไลน์อยู่ ต่ออินเทอร์เน็ตก่อนแล้วบันทึกใหม่");
+        if (res.rolePerms) API.setRolePerms(res.rolePerms);
+      }
+      $("#permDlg").close(); toast("บันทึกสิทธิ์แล้ว ทุกคนใน Role จะเห็นเมนูใหม่เมื่อเปิดแอพครั้งถัดไป", "ok");
+      renderUser(); loadTeam(false);
+    } catch (err) { $("#permErr").textContent = err.message; $("#permErr").hidden = false; }
+    finally { $("#permSave").disabled = false; }
+  }
+
   // andon timers tick
   setInterval(() => {
     $$("[data-since]").forEach((el) => { const [d, t] = el.dataset.since.split("|"); el.textContent = fmtMin(minutesSince(d, t)); });
@@ -1230,9 +1324,9 @@
   function requireUser(cb, perm) {
     if (!S.user) { afterLogin = cb || null; openLogin(); return false; }
     if (perm && !API.can(S.user, perm)) {
-      const need = API.PERM[perm].map((r) => API.ROLE_TH[r]).join(" / ");
-      toast(`ต้องใช้สิทธิ์ ${need} ให้ผู้มีสิทธิ์เข้าสู่ระบบ`, "warn");
-      afterLogin = cb || null; openLogin(`ต้องใช้สิทธิ์ ${need}`); return false;
+      const need = API.PERM_LABEL[perm] || perm;
+      toast(`${S.user.name} ไม่มีสิทธิ์ "${need}" ให้ผู้มีสิทธิ์เข้าสู่ระบบ`, "warn");
+      afterLogin = cb || null; openLogin(`ต้องใช้สิทธิ์ "${need}"`); return false;
     }
     return true;
   }
@@ -1385,6 +1479,8 @@
     try {
       const b = await API.bootstrap();
       S.master = b.master || []; S.docs = b.docs || [];
+      API.setRolePerms(b.rolePerms);
+      if (b.me && S.user && String(b.me.empId) === String(S.user.empId)) { S.user = API.normUser(Object.assign({}, S.user, b.me)); LS.set("piu.user", S.user); }
       S.connFailed = !!b.fromCache;
       applyMaster();
       if (b.fromCache) toast("ต่อ Apps Script ไม่ได้ ใช้ข้อมูลที่บันทึกไว้ในเครื่อง" + (b.error ? " (" + b.error + ")" : ""), "warn");
@@ -1392,7 +1488,7 @@
       S.connFailed = true;
       toast("โหลดข้อมูลไม่ได้: " + e.message, "ng");
     }
-    renderModels(); renderLine(); renderGate();
+    renderModels(); renderLine(); renderUser();
   }
 
   function bind() {
@@ -1448,6 +1544,23 @@
     $("#adminLogin").onclick = () => { $("#setDlg").close(); afterLogin = openSettings; openLogin("ต้องใช้สิทธิ์ ผู้ดูแลระบบ"); };
     $("#teamReload").onclick = () => loadTeam(true);
     $("#teamAdd").onclick = () => openUserDlg(null);
+    $("#teamPerm").onclick = openPermDlg;
+    $("#permRoles").addEventListener("click", (e) => { const b = e.target.closest("[data-r]"); if (!b) return; permEdit.role = b.dataset.r; renderPermDlg(); });
+    $("#permGrid").addEventListener("click", (e) => {
+      if (!e.target.closest("[data-pgroup], input[data-perm]")) return;
+      const r = permEdit.role; if (r === "ADMIN") return;
+      const next = permGridPick($("#permGrid"), e, permEdit.sets[r] || API.defaultPerms(r)); if (!next) return;
+      permEdit.sets[r] = next; permEdit.dirty.add(r); renderPermDlg();
+    });
+    $("#permDefault").onclick = () => { permEdit.sets[permEdit.role] = null; permEdit.dirty.add(permEdit.role); renderPermDlg(); };
+    $("#permForm").addEventListener("submit", savePerms);
+    $("#permCancel").onclick = () => $("#permDlg").close();
+    $("#uPermGrid").addEventListener("click", (e) => {
+      if (!e.target.closest("[data-pgroup], input[data-perm]") || userEdit.role === "ADMIN") return;
+      const next = permGridPick($("#uPermGrid"), e, userEdit.custom || API.rolePermList(userEdit.role)); if (!next) return;
+      userEdit.custom = next; renderUserDlg();
+    });
+    $("#uPermReset").onclick = () => { userEdit.custom = null; renderUserDlg(); };
     $("#teamTable").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-emp]"); if (!tr || !API.can(S.user, "user")) return; openUserDlg((S.team || []).find((u) => String(u.empId) === tr.dataset.emp)); });
     $("#userForm").addEventListener("submit", saveUser);
     $("#userCancel").onclick = () => $("#userDlg").close();

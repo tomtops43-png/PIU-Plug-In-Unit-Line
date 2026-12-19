@@ -62,7 +62,8 @@
   const SHORT = { pack: "สแกนแพ็ค", line: "ไลน์ผลิต", plan: "แผนผลิต", ng: "NG / ซ่อม", andon: "Andon", history: "วิเคราะห์", report: "รายงาน", docs: "เอกสาร", skill: "Skill Matrix", exam: "ข้อสอบ", team: "พนักงาน" };
   const MENU_ICO = '<svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';
 
-  function navButtons() { return Array.from(document.querySelectorAll("#mainNav button[data-view]")); }
+  // menus the user has no permission for are hidden in #mainNav, so they are left out here too
+  function navButtons() { return Array.from(document.querySelectorAll("#mainNav button[data-view]")).filter((b) => !b.hidden); }
   function iconOf(b) { const s = b.querySelector("svg"); return s ? s.outerHTML : ""; }
   function badgeOf(b) {
     const g = b.querySelector(".nav-badge");
@@ -80,9 +81,12 @@
     const btns = navButtons();
     const active = (btns.find((b) => b.classList.contains("active")) || {}).dataset;
     const cur = active ? active.view : "";
-    const inMore = cur && !PRIMARY.includes(cur);
-    const moreBadge = btns.filter((b) => !PRIMARY.includes(b.dataset.view)).map(badgeOf).find(Boolean) || "";
-    bar.innerHTML = PRIMARY.map((v) => {
+    // first 4 allowed of PRIMARY, topped up from the other allowed menus
+    const prim = PRIMARY.filter((v) => btns.some((b) => b.dataset.view === v));
+    btns.forEach((b) => { if (prim.length < PRIMARY.length && !prim.includes(b.dataset.view)) prim.push(b.dataset.view); });
+    const inMore = cur && !prim.includes(cur);
+    const moreBadge = btns.filter((b) => !prim.includes(b.dataset.view)).map(badgeOf).find(Boolean) || "";
+    bar.innerHTML = prim.map((v) => {
       const b = btns.find((x) => x.dataset.view === v);
       if (!b) return "";
       return `<button type="button" data-go="${v}" class="${v === cur ? "on" : ""}${b.classList.contains("locked") ? " locked" : ""}">${iconOf(b)}<span>${SHORT[v] || v}</span>${badgeOf(b)}</button>`;
