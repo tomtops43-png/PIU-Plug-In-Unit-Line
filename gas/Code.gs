@@ -1064,7 +1064,7 @@ function setupSheets() {
  * File name: <DocType>_<Model|ALL>_<ST.0x|ALL>_<TH|EN|ALL>_<Rev>.pdf
  *   OWS_KSB100DTR48S332-7978-3_ST.03_TH_Rev0.pdf
  *   FP_KSB125HD402-8515-2_ALL_TH_v5.pdf      DAILY_ALL_ALL_TH_v2.pdf
- * DocType: OWS, WI, FP, OK1ST, TESTPARAM, MANUAL, CPK, DAILY, SAFETY, EQUIP, FLOW, PFMEA (any other word works too)
+ * DocType: OWS, DRILL, WI, FP, OK1ST, TESTPARAM, MANUAL, CPK, DAILY, SAFETY, EQUIP, WIRING, FLOW, PFMEA (any other word works too)
  * Sub-folders (2 levels) are read too. Rows with the same Model/Station/Lang/DocType/Rev are updated.
  * SHARE_LINK = true makes each file "anyone with the link can view" so tablets not signed in can open it.
  */
