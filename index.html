@@ -17,8 +17,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=35">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=35">
+  <link rel="stylesheet" href="assets/css/app.css?v=36">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=36">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -471,7 +471,7 @@
 
     <section id="view-team" class="view">
       <div class="line-head"><div><h1>พนักงานและสิทธิ์ <span class="en">Skill matrix</span></h1><p class="muted">จากชีต Users: Role กำหนดสิทธิ์ใช้งาน, Stations คือสถานีที่ผ่านการอบรม (พนักงานสแกนได้เฉพาะสถานีที่ผ่าน)</p></div>
-        <div class="row gap-s wrap"><button class="btn btn-primary" id="teamAdd">+ เพิ่มพนักงาน</button><button class="btn btn-ghost" id="teamReload">โหลดใหม่</button></div></div>
+        <div class="row gap-s wrap"><button class="btn btn-primary" id="teamAdd">+ เพิ่มพนักงาน</button><button class="btn btn-ghost" id="teamPerm" hidden><svg viewBox="0 0 24 24" class="ico"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg> ตั้งค่าสิทธิ์ Role</button><button class="btn btn-ghost" id="teamReload">โหลดใหม่</button></div></div>
       <div class="banner warn" id="teamFirst" hidden>ยังไม่มีรายชื่อ: กด "+ เพิ่มพนักงาน" เพื่อสร้างผู้ดูแลระบบ (ADMIN) คนแรก แล้วเข้าสู่ระบบด้วยรหัสนั้นเพื่อเพิ่มคนอื่นต่อ</div>
       <div class="role-legend" id="roleLegend"></div>
       <div class="card"><div class="table-wrap"><table class="tbl skill-tbl" id="teamTable"></table></div></div>
@@ -589,9 +589,28 @@
       <div class="chips-pick" id="uStations"></div>
       <div class="row gap-s"><div class="w-full"><label class="lbl">วันที่อบรม</label><input id="uTrained" type="date" class="input"></div>
         <div class="w-full"><label class="lbl">สถานะ</label><div class="seg" id="uActive"><button type="button" data-a="Y">ใช้งาน</button><button type="button" data-a="N">ปิดใช้งาน</button></div></div></div>
+      <div class="perm-box" id="uPermBox">
+        <div class="perm-head"><div><b>สิทธิ์การเข้าถึง</b> <span class="perm-mode" id="uPermMode"></span></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="uPermReset"><svg viewBox="0 0 24 24" class="ico"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg> รีเซ็ตตาม Role</button></div>
+        <div id="uPermGrid"></div>
+      </div>
       <label class="chk" id="uResetBox" hidden><input type="checkbox" id="uResetPin"> รีเซ็ตรหัสผ่าน (ให้พนักงานตั้งใหม่ตอนเข้าสู่ระบบครั้งถัดไป)</label>
       <div id="userErr" class="err" hidden></div>
       <div class="row gap-s end"><button type="button" class="btn btn-ghost" id="userCancel">ยกเลิก</button><button class="btn btn-primary" type="submit" id="userSave">บันทึก</button></div>
+    </form>
+  </dialog>
+
+  <!-- ============ ROLE PERMISSIONS (ADMIN) ============ -->
+  <dialog id="permDlg" class="dlg dlg-wide">
+    <form class="dlg-body" id="permForm">
+      <h2>ตั้งค่าสิทธิ์ตาม Role</h2>
+      <p class="muted">เลือกว่าแต่ละ Role เห็นเมนูไหนและทำอะไรได้บ้าง ใช้กับทุกคนใน Role นั้น ยกเว้นคนที่กำหนดสิทธิ์เฉพาะตัวไว้ในหน้าแก้ไขพนักงาน</p>
+      <div class="seg perm-roles" id="permRoles"><button type="button" data-r="OP">OP พนักงาน</button><button type="button" data-r="LEADER">LEADER</button><button type="button" data-r="QC">QC</button><button type="button" data-r="ADMIN">ADMIN</button></div>
+      <div class="perm-head"><div><b id="permRoleName"></b> <span class="perm-mode" id="permMode"></span></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="permDefault"><svg viewBox="0 0 24 24" class="ico"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg> กลับค่าเริ่มต้น</button></div>
+      <div id="permGrid"></div>
+      <div id="permErr" class="err" hidden></div>
+      <div class="row gap-s end"><button type="button" class="btn btn-ghost" id="permCancel">ยกเลิก</button><button class="btn btn-primary" type="submit" id="permSave">บันทึก</button></div>
     </form>
   </dialog>
 
@@ -642,13 +661,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=35"></script>
-  <script src="assets/js/mobile.js?v=35"></script>
-  <script src="assets/js/api.js?v=35"></script>
-  <script src="assets/js/report-pdf.js?v=35"></script>
-  <script src="assets/js/app.js?v=35"></script>
-  <script src="assets/js/history.js?v=35"></script>
-  <script src="assets/js/exam.js?v=35"></script>
+  <script src="assets/js/config.js?v=36"></script>
+  <script src="assets/js/mobile.js?v=36"></script>
+  <script src="assets/js/api.js?v=36"></script>
+  <script src="assets/js/report-pdf.js?v=36"></script>
+  <script src="assets/js/app.js?v=36"></script>
+  <script src="assets/js/history.js?v=36"></script>
+  <script src="assets/js/exam.js?v=36"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

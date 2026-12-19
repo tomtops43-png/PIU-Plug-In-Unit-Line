@@ -23,7 +23,9 @@ var TZ = 'Asia/Bangkok';
 var SHEETS = {
   Master:       ['Type', 'Model', 'Station', 'Step', 'Item', 'Criteria', 'InputType', 'Min', 'Max', 'Unit', 'Note', 'Active', 'CT', 'PackQty', 'Barcode'],
   DocIndex:     ['Model', 'Station', 'Lang', 'DocType', 'DocNo', 'Rev', 'Url', 'UpdatedAt', 'Active'],
-  Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate', 'PinHash', 'Position', 'Dept'],
+  Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate', 'PinHash', 'Position', 'Dept', 'Perms'],
+  // permissions per role, set by ADMIN on the web (page พนักงาน > ตั้งค่าสิทธิ์). Perms = comma list of keys, '-' = none. No row = defaults (PERM_DEFAULT).
+  RolePerm:     ['Role', 'Perms', 'By', 'UpdatedAt'],
   DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
   FirstPiece:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'Station', 'Serial', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Min', 'Max', 'Unit', 'Result', 'Remark', 'Overall', 'ClientId'],
   Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId', 'Qty'],
@@ -52,7 +54,7 @@ function doGet(e) {
     if (OPEN_GET[p.action] !== true) checkAccess_(p.token, p.session);
     switch (p.action) {
       case 'ping':      return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), time: now_().iso });
-      case 'bootstrap': return json_(bootstrap_(tokenOk_(p.token) || sessionOk_(p.session)));
+      case 'bootstrap': return json_(bootstrap_(tokenOk_(p.token) || sessionOk_(p.session), p.session));
       case 'login':     return json_({ ok: false, error: 'อัปเดตหน้าเว็บเป็นเวอร์ชันล่าสุด (เข้าสู่ระบบต้องใช้รหัสผ่าน)' });
       case 'status':    return json_(status_(p.model));
       case 'report':    return json_(status_(p.model, p.date, true));
@@ -83,12 +85,12 @@ function doPost(e) {
     lock.waitLock(20000);
     var kind = body.kind;
     var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master',
-                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult' };
+                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult', roleperm: 'RolePerm' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
-    if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && kind !== 'examedit' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
+    if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && kind !== 'examedit' && kind !== 'roleperm' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_,
-                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_ };
+                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_, roleperm: saveRolePerm_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -103,7 +105,7 @@ function doPost(e) {
 // Reads
 // =============================================================
 /** Models + check items are open (the login screen needs them); document links only after login. */
-function bootstrap_(authed) {
+function bootstrap_(authed, session) {
   var master = rows_('Master')
     .filter(function (r) { return String(r.Active || 'Y').toUpperCase() !== 'N'; })
     .map(function (r) {
@@ -116,7 +118,10 @@ function bootstrap_(authed) {
     return { model: str_(r.Model) || '*', station: str_(r.Station) || '*', lang: str_(r.Lang).toUpperCase(), docType: str_(r.DocType) || 'OWS',
              docNo: str_(r.DocNo), rev: str_(r.Rev), url: str_(r.Url), updatedAt: fmtDate_(r.UpdatedAt), active: str_(r.Active) };
   });
-  return { ok: true, master: master, docs: docs, authed: !!authed, serverTime: now_().iso };
+  // role permissions are not secret (they only decide which menus show); the server checks every write again
+  var me = null;
+  if (authed && session && sessionOk_(session)) me = findUser_(String(session).split('.')[0]);
+  return { ok: true, master: master, docs: docs, rolePerms: rolePermMap_(), me: me, authed: !!authed, serverTime: now_().iso };
 }
 
 // ---------- login with PIN + signed session ----------
@@ -537,12 +542,62 @@ function checkToken_(tok) {
 // Role (Users.Role): OP = operator, LEADER = line leader, QC = quality, ADMIN = all. Blank = OP.
 // Stations (Users.Stations): stations an OP is trained for, e.g. "ST.01, ST.03" or "ALL". Blank = all stations.
 var ROLES = ['OP', 'LEADER', 'QC', 'ADMIN'];
-var PERM = {
-  trace: ['OP', 'LEADER', 'QC', 'ADMIN'], daily: ['OP', 'LEADER', 'QC', 'ADMIN'],
-  andon_open: ['OP', 'LEADER', 'QC', 'ADMIN'], andon_close: ['OP', 'LEADER', 'QC', 'ADMIN'],
-  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], user: ['ADMIN'], model: ['ADMIN'],
-  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], exambank: ['ADMIN'], skillreq: ['LEADER', 'ADMIN'], examedit: ['ADMIN']
+// Every permission key -> roles that have it by default. Same list as PERM_GROUPS in assets/js/api.js.
+// m_* = menus (web only). ADMIN always has every key. RolePerm sheet overrides a role; Users.Perms overrides one person.
+var ALL4 = ['OP', 'LEADER', 'QC', 'ADMIN'];
+var PERM_DEFAULT = {
+  m_pack: ALL4, m_line: ALL4, m_plan: ALL4, m_ng: ALL4, m_andon: ALL4, m_history: ALL4, m_report: ['LEADER', 'QC', 'ADMIN'],
+  m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_team: ALL4,
+  trace: ALL4, daily: ALL4, andon_open: ALL4, andon_close: ALL4,
+  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'],
+  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], skillreq: ['LEADER', 'ADMIN'], examedit: ['ADMIN'], exambank: ['ADMIN'],
+  user: ['ADMIN'], model: ['ADMIN'], settings: ['ADMIN']
 };
+var PERM_KEYS = Object.keys(PERM_DEFAULT);
+var PERM_TH = { trace: 'สแกนแพ็ค / สแกน Serial', daily: 'Daily Check', andon_open: 'เรียก Andon', andon_close: 'ปิด Andon', fp: 'บันทึก First Piece',
+  ng: 'บันทึก NG / ซ่อม', plan: 'ตั้งแผนผลิต', exam: 'คุมสอบ / บันทึกผลสอบ', examq: 'จัดคิวสอบปฏิบัติ', skillreq: 'ตั้งทักษะที่ต้องสอบ',
+  examedit: 'แก้ไขผลสอบย้อนหลัง', exambank: 'นำเข้าคลังข้อสอบ', user: 'เพิ่ม / แก้ไขพนักงาน', model: 'ผูกบาร์โค้ดรุ่น', settings: 'ตั้งค่าระบบ', roleperm: 'ตั้งค่าสิทธิ์ Role' };
+/** '' -> null (follow the role); '-' -> []; else the known keys in the list. */
+function parsePerms_(v) {
+  var s = Array.isArray(v) ? v.join(',') : String(v === null || v === undefined ? '' : v).trim();
+  if (!s) return null;
+  return s.split(/[,;\s]+/).filter(function (k) { return PERM_KEYS.indexOf(k) >= 0; });
+}
+function permStr_(list) { return list && list.length ? list.join(',') : '-'; }
+function rolePermMap_() {
+  var m = {};
+  var sh = SpreadsheetApp.getActive().getSheetByName('RolePerm');
+  if (!sh) return m;
+  rows_('RolePerm').forEach(function (r) { var role = normRole_(r.Role); if (str_(r.Role) && role !== 'ADMIN') m[role] = str_(r.Perms) || '-'; });
+  return m;
+}
+function rolePerms_(role, map) {
+  if (role === 'ADMIN') return PERM_KEYS.slice();
+  var p = parsePerms_((map || rolePermMap_())[role]);
+  return p || PERM_KEYS.filter(function (k) { return PERM_DEFAULT[k].indexOf(role) >= 0; });
+}
+function effPerms_(u, map) {
+  if (u.role === 'ADMIN') return PERM_KEYS.slice();
+  return parsePerms_(u.perms) || rolePerms_(u.role, map);
+}
+/** ADMIN only: sets (perms = list) or resets to defaults (perms = null) the permissions of one role. */
+function saveRolePerm_(body) {
+  var d = body.data || {};
+  var role = normRole_(d.role);
+  if (role === 'ADMIN') throw new Error('ADMIN ได้ทุกสิทธิ์เสมอ แก้ไม่ได้');
+  var sh = sheet_('RolePerm');
+  var data = sh.getDataRange().getValues(), h = data[0].map(String), c = h.indexOf('Role');
+  var at = -1;
+  for (var i = 1; i < data.length; i++) if (normRole_(data[i][c]) === role && str_(data[i][c])) { at = i + 1; break; }
+  if (d.perms === null || d.perms === undefined) { if (at > 0) sh.deleteRow(at); }
+  else {
+    var rec = { Role: role, Perms: permStr_(parsePerms_(d.perms) || []), By: str_(d.name) + ' (' + str_(d.empId) + ')', UpdatedAt: now_().iso };
+    var row = h.map(function (k) { return rec[k] === undefined ? '' : rec[k]; });
+    if (at < 0) at = sh.getLastRow() + 1;
+    sh.getRange(at, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+  }
+  return { ok: true, warnings: [], rolePerms: rolePermMap_() };
+}
 var ROLE_TH = { OP: 'พนักงาน', LEADER: 'หัวหน้าไลน์', QC: 'QC', ADMIN: 'ผู้ดูแลระบบ' };
 function normRole_(v) {
   var s = String(v || '').toUpperCase();
@@ -562,7 +617,7 @@ function normStations_(v) {
 function userObj_(r) {
   return { empId: str_(r.EmpID), name: str_(r.Name), role: normRole_(r.Role), stations: normStations_(r.Stations),
            trainedDate: fmtDate_(r.TrainedDate), active: String(r.Active || 'Y').toUpperCase() !== 'N', hasPin: !!str_(r.PinHash),
-           position: str_(r.Position).toUpperCase(), dept: str_(r.Dept) };
+           position: str_(r.Position).toUpperCase(), dept: str_(r.Dept), perms: str_(r.Perms) };
 }
 function findUser_(empId) {
   empId = String(empId || '').trim();
@@ -587,9 +642,13 @@ function checkPermission_(kind, data, body) {
   }
   checkSession_(body && body.session, data && data.empId, body && body.createdAt);
   var u = requireUser_(data && data.empId);
-  var allowed = PERM[kind] || ['ADMIN'];
-  if (allowed.indexOf(u.role) < 0)
-    throw new Error(u.name + ' (' + ROLE_TH[u.role] + ') ไม่มีสิทธิ์ทำรายการนี้ ต้องเป็น ' + allowed.map(function (r) { return ROLE_TH[r]; }).join(' / '));
+  var ok = kind === 'roleperm' ? u.role === 'ADMIN' : effPerms_(u).indexOf(kind) >= 0;
+  if (!ok) throw new Error(u.name + ' (' + ROLE_TH[u.role] + ') ไม่มีสิทธิ์ "' + (PERM_TH[kind] || kind) + '" ให้ผู้ดูแลระบบเปิดสิทธิ์ที่หน้า พนักงาน');
+  // someone given "user" without being ADMIN may not create or edit an ADMIN
+  if (kind === 'user' && u.role !== 'ADMIN') {
+    var tgt = findUser_(data.user && data.user.empId);
+    if (normRole_(data.user && data.user.role) === 'ADMIN' || (tgt && tgt.role === 'ADMIN')) throw new Error('เพิ่ม / แก้ไข ADMIN ได้เฉพาะ ADMIN');
+  }
   if (kind === 'trace' && data.mode !== 'PACK' && !canStation_(u, String(data.station || '')))
     throw new Error(u.name + ' ยังไม่ผ่านการอบรมสถานี ' + data.station + ' (ดูคอลัมน์ Stations ในชีต Users)');
   return u;
@@ -609,6 +668,7 @@ function saveUser_(body) {
   var rec = { EmpID: id, Name: name, Role: role, Active: x.active === false || String(x.active).toUpperCase() === 'N' ? 'N' : 'Y',
               Stations: stations.indexOf('ALL') >= 0 ? 'ALL' : stations.join(', '), TrainedDate: String(x.trainedDate || '').slice(0, 10) };
   if (x.position !== undefined) rec.Position = String(x.position || '').trim().toUpperCase();
+  if (x.perms !== undefined) { if (h.indexOf('Perms') < 0) throw new Error('ชีต Users ยังไม่มีคอลัมน์ Perms (รัน setupSheets ก่อน)'); var pp = parsePerms_(x.perms); rec.Perms = pp === null ? '' : permStr_(pp); }
   if (x.resetPin) rec.PinHash = '';
   var data = sh.getDataRange().getValues();
   var col = h.indexOf('EmpID'), at = -1;
