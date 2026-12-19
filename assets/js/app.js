@@ -87,6 +87,7 @@
     $("#userRole").hidden = !r; $("#userRole").textContent = r || ""; $("#userRole").className = "role-tag r-" + (r || "");
     // menus follow the role / personal permissions (ADMIN sets them on page พนักงาน)
     $$("#mainNav [data-view]").forEach((b) => { b.hidden = !!S.user && !API.can(S.user, "m_" + b.dataset.view); });
+    syncNavGroups();
     if (S.user && S.view && !viewOk(S.view)) { const f = firstView(); if (f) setView(f); }
     if (S.station) renderSkillWarn();
   }
@@ -482,6 +483,41 @@
     $("#pklCancel").onclick = () => $("#packLockDlg").close();
   }
 
+  // ---------- main menu side bar: groups fold, mini (icons only), size follows the top bar ----------
+  const navMiniDefault = () => window.innerWidth <= 1180;
+  function applyNavMini() {
+    const v = LS.get("piu.navMini", null);
+    document.documentElement.classList.toggle("nav-mini", v == null ? navMiniDefault() : !!v);
+  }
+  applyNavMini();
+  function syncNavGroups() {
+    // a group with no menu this user may open is hidden as a whole
+    $$("#mainNav .nav-group").forEach((g) => { g.hidden = !g.querySelector("[data-view]:not([hidden])"); });
+  }
+  function initNav() {
+    const top = $(".topbar");
+    const closed = LS.get("piu.navClosed", []);
+    $$("#mainNav .nav-group").forEach((g) => {
+      const t = g.querySelector(".nav-gt");
+      const set = (c) => { g.classList.toggle("closed", c); t.setAttribute("aria-expanded", String(!c)); };
+      set(closed.includes(g.dataset.group));
+      t.addEventListener("click", () => {
+        set(!g.classList.contains("closed"));
+        LS.set("piu.navClosed", $$("#mainNav .nav-group.closed").map((x) => x.dataset.group));
+      });
+    });
+    // labels become tooltips when the bar is narrow
+    $$("#mainNav [data-view]").forEach((b) => { const l = b.querySelector("span"); if (l && !b.title) b.title = l.textContent.trim(); });
+    $("#navMini").addEventListener("click", () => {
+      LS.set("piu.navMini", !document.documentElement.classList.contains("nav-mini"));
+      applyNavMini();
+    });
+    const fit = () => { if (top) document.documentElement.style.setProperty("--top-h", top.offsetHeight + "px"); };
+    fit();
+    if (window.ResizeObserver && top) new ResizeObserver(fit).observe(top);
+    window.addEventListener("resize", () => { if (LS.get("piu.navMini", null) == null) applyNavMini(); });
+    syncNavGroups();
+  }
   const viewOk = (v) => !S.user || API.can(S.user, "m_" + v);
   const firstView = () => ($$("#mainNav [data-view]").find((b) => viewOk(b.dataset.view)) || {}).dataset?.view;
   function setView(v) {
@@ -1508,6 +1544,7 @@
     $("#dailySubmit").onclick = () => submitList("daily");
     $("#fpSubmit").onclick = () => submitList("fp");
     $("#mainNav").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (!b) return; if (b.dataset.view === "line" && S.view === "line" && S.station) closeStation(); else setView(b.dataset.view); });
+    initNav();
     $("#andonBtn").onclick = () => andonTap(S.station);
     $("#andonStrip").addEventListener("click", (e) => { const b = e.target.closest("[data-andon-st]"); if (b) setView("andon"); });
     $("#andonGrid").addEventListener("click", (e) => { const b = e.target.closest("[data-andon-st]"); if (b) andonTap(b.dataset.andonSt); });
