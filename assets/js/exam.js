@@ -398,7 +398,7 @@
   }
 
   function startFor(u, skill, kind) {
-    X.preset = { empId: u.empId, skill, kind };
+    X.preset = { empId: u.empId, skill, kind, model: X.mdl && X.mdl !== "ALL" ? X.mdl : "" };
     A().setView("exam");
   }
 
@@ -444,7 +444,7 @@
     const official = API.can(S.user, "exam");
     if (!X.users) { try { X.users = ((await API.users()).users || []).filter((u) => u.active !== false && !isAdmin(u)); } catch (e) { X.users = []; } }
     const pre = X.preset || {}; X.preset = null;
-    const f = X.form = Object.assign({ empId: official ? "" : (S.user ? S.user.empId : ""), skill: "", model: (S.models[0] || {}).code || "", position: "" }, X.form || {}, pre.empId ? { empId: pre.empId } : {}, pre.skill ? { skill: pre.skill } : {});
+    const f = X.form = Object.assign({ empId: official ? "" : (S.user ? S.user.empId : ""), skill: "", model: (S.models[0] || {}).code || "", position: "" }, X.form || {}, pre.empId ? { empId: pre.empId } : {}, pre.skill ? { skill: pre.skill } : {}, pre.model ? { model: pre.model } : {});
     if (!official && S.user) f.empId = S.user.empId;
     const cand = X.users.find((u) => String(u.empId) === String(f.empId)) || (S.user && S.user.empId === f.empId ? S.user : null);
     if (cand && !f.position) f.position = cand.position || "";
