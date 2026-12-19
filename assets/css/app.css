@@ -1034,3 +1034,7 @@ table.skm tfoot td.cov.ok { color: var(--ok); } table.skm tfoot td.cov.warn { co
 .ps-open.ok { border-color: #16a34a; background: #f0fdf4; }
 .ps-open h4 { margin: 0 0 4px; } .ps-open ul { margin: 0; padding-left: 18px; }
 @media (max-width: 640px) { .ps-sum { margin-left: 0; width: 100%; } }
+.ed-it { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px dashed var(--line); min-width: 0; }
+.ed-it .seg button { min-height: 44px; min-width: 64px; }
+.ed-it .input { font-size: 16px; }
+.ed-it.ed-changed { background: #fffbeb; border-radius: 8px; padding-left: 8px; padding-right: 8px; }

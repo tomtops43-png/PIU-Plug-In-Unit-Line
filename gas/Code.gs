@@ -83,12 +83,12 @@ function doPost(e) {
     lock.waitLock(20000);
     var kind = body.kind;
     var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master',
-                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq' };
+                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
-    if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
+    if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && kind !== 'examedit' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_,
-                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_ };
+                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -541,7 +541,7 @@ var PERM = {
   trace: ['OP', 'LEADER', 'QC', 'ADMIN'], daily: ['OP', 'LEADER', 'QC', 'ADMIN'],
   andon_open: ['OP', 'LEADER', 'QC', 'ADMIN'], andon_close: ['OP', 'LEADER', 'QC', 'ADMIN'],
   fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], user: ['ADMIN'], model: ['ADMIN'],
-  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], exambank: ['ADMIN'], skillreq: ['LEADER', 'ADMIN']
+  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], exambank: ['ADMIN'], skillreq: ['LEADER', 'ADMIN'], examedit: ['ADMIN']
 };
 var ROLE_TH = { OP: 'พนักงาน', LEADER: 'หัวหน้าไลน์', QC: 'QC', ADMIN: 'ผู้ดูแลระบบ' };
 function normRole_(v) {
@@ -956,6 +956,45 @@ function saveSkillReq_(body) {
   sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row.map(String)]);
   try { rebuildSkillMatrix_(); } catch (e) { /* ignore */ }
   return { ok: true, warnings: [], req: skillReq_() };
+}
+/** ADMIN edits a past practical session (all skill rows of one sitting): changes = [{pid, res, note}], Scores and levels are recomputed; no edit history is kept. */
+function saveExamEdit_(body) {
+  var d = body.data || {}, base = String(d.examId || '').trim();
+  if (!base) throw new Error('ไม่พบรหัสการสอบ');
+  var ch = {}; (d.changes || []).forEach(function (c) { if (c && c.pid && /^(OK|NG|NA)$/.test(String(c.res))) ch[String(c.pid)] = { res: String(c.res), note: str_(c.note) }; });
+  if (!Object.keys(ch).length) throw new Error('ไม่มีรายการที่แก้');
+  var data = examData_(), set = data.settings, byP = {}; data.practical.forEach(function (p) { byP[p.pid] = p; });
+  var sh = sheet_('ExamResult'), v = sh.getDataRange().getValues(), h = v[0].map(String);
+  var ix = function (n) { var i = h.indexOf(n); if (i < 0) throw new Error('ชีต ExamResult ไม่มีคอลัมน์ ' + n); return i; };
+  var cId = ix('ExamId'), cDet = ix('Detail'), cB = ix('ScoreB'), cTot = ix('Total'), cLv = ix('Level'), cCc = ix('CCFail'), cTa = ix('Taught'), cSk = ix('Skill'), cEmp = ix('EmpID'), cKind = h.indexOf('Kind');
+  var n = 0;
+  for (var i = 1; i < v.length; i++) {
+    var id = String(v[i][cId]);
+    if (id !== base && id.indexOf(base + '-') !== 0) continue;
+    if (cKind >= 0 && String(v[i][cKind]).toUpperCase() !== 'B') continue;
+    var det; try { det = JSON.parse(String(v[i][cDet]) || '{}'); } catch (e) { continue; }
+    var changed = 0;
+    var items = (det.b || []).map(function (x) {
+      var c = ch[String(x[0])];
+      if (c && (c.res !== x[1] || c.note !== String(x[2] || ''))) { changed++; return [x[0], c.res, c.note]; }
+      return x;
+    });
+    if (!changed) continue;
+    var got = 0, max = 0, cc = [];
+    items.forEach(function (x) { var p = byP[x[0]]; if (!p || !x[1] || x[1] === 'NA') return; max += p.pts; if (x[1] === 'OK') got += p.pts; else if (p.cc) cc.push(p.pid); });
+    var b = max ? Math.round(10 * got / max * set.B_MAX) / 10 : null;
+    var lv = examLevel_({ a: null, b: b, c: null }, set, String(v[i][cTa]) === 'Y', cc.length > 0);
+    det.b = items;
+    sh.getRange(i + 1, cDet + 1).setValue(JSON.stringify(det).slice(0, 45000));
+    sh.getRange(i + 1, cB + 1).setValue(b == null ? '' : String(b));
+    sh.getRange(i + 1, cTot + 1).setValue(String(lv.total));
+    sh.getRange(i + 1, cLv + 1).setValue(String(lv.level));
+    sh.getRange(i + 1, cCc + 1).setValue(cc.join(', '));
+    n++;
+  }
+  if (!n) throw new Error('ไม่พบผลสอบที่ตรงกัน หรือไม่มีอะไรเปลี่ยน');
+  try { rebuildSkillMatrix_(); } catch (e) { /* ignore */ }
+  return { ok: true, warnings: [], updated: n };
 }
 function ensureCol_(sh, name) {
   var n = Math.max(1, sh.getLastColumn()), have = sh.getRange(1, 1, 1, n).getValues()[0].map(String);
