@@ -194,13 +194,14 @@
       let dj = null; try { dj = JSON.parse(r.detail || "null"); } catch (x) { dj = null; }
       if (dj) { e.detail = e.detail || { a: [], c: [], b: [], ph: [] }; e.detail.a = e.detail.a.concat(dj.a || []); e.detail.c = e.detail.c.concat(dj.c || []); e.detail.b = e.detail.b.concat(dj.b || []); if ((dj.ph || []).length) e.detail.ph = dj.ph; }
     });
+    X.psSess = sess;
     const sessions = Object.values(sess).sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
     const chip = (v) => `<span class="rs rs-${v}">${v === "NA" ? "N/A" : v}</span>`;
     const card = (e, i) => {
       if (e.kind === "B") {
         // merge duplicate lines (same station + same wording belong to several skills)
         const lines = {}, order = [];
-        ((e.detail && e.detail.b) || []).forEach((x) => { const p = pById(x[0]) || { item: x[0], station: "", skill: "" }; const k = (p.station || "") + "|" + p.item; if (!lines[k]) { lines[k] = { p, res: x[1], note: x[2], skills: [] }; order.push(k); } lines[k].skills.push(p.skill); if (x[1] === "NG") lines[k].res = "NG"; });
+        ((e.detail && e.detail.b) || []).forEach((x) => { const p = pById(x[0]) || { item: x[0], station: "", skill: "" }; const k = (p.station || "") + "|" + p.item; if (!lines[k]) { lines[k] = { p, res: x[1], note: x[2], skills: [], pids: [] }; order.push(k); } lines[k].skills.push(p.skill); lines[k].pids.push(x[0]); if (x[1] === "NG") lines[k].res = "NG"; });
         const byStation = {}; order.forEach((k) => (byStation[lines[k].p.station || "ALL"] = byStation[lines[k].p.station || "ALL"] || []).push(lines[k]));
         const sts = Object.keys(byStation).sort((a, b) => stKey(a).localeCompare(stKey(b)));
         const phs = e.photos || [], phMap = {}; let off = 0;
@@ -214,7 +215,8 @@
               ${byStation[st].map((x) => `<div class="ps-it r-${x.res}">${chip(x.res)}<div><b>${esc(x.p.item)}</b> <span class="exb-sk">${esc(Array.from(new Set(x.skills)).join(" · "))}</span>${x.note ? `<div class="muted small">หมายเหตุ: ${esc(x.note)}</div>` : ""}</div></div>`).join("")}
               ${(phMap[st] || []).length ? `<div class="exh-ph">${phMap[st].map((p2) => `<a href="${esc(/^data:/.test(p2) ? "#" : p2)}" target="_blank" rel="noopener"><img src="${esc(thumb(p2))}" alt="รูป ${esc(st)}" loading="lazy"></a>`).join("")}</div>` : st !== "ALL" ? `<div class="muted small">ไม่มีรูปสถานีนี้</div>` : ""}</div>`).join("") : `<div class="muted small">ไม่มีรายละเอียดรายข้อ</div>`}
           ${extra.length ? `<div class="exh-ph">${extra.map((p2) => `<a href="${esc(/^data:/.test(p2) ? "#" : p2)}" target="_blank" rel="noopener"><img src="${esc(thumb(p2))}" alt="รูปเพิ่ม" loading="lazy"></a>`).join("")}</div>` : ""}
-          ${e.rows[0].note ? `<div class="muted small">หมายเหตุผู้ประเมิน: ${esc(e.rows[0].note)}</div>` : ""}</details>`;
+          ${e.rows[0].note ? `<div class="muted small">หมายเหตุผู้ประเมิน: ${esc(e.rows[0].note)}</div>` : ""}
+          ${API.can(S.user, "examedit") && e.detail ? `<div class="row gap-s end mt"><button class="btn btn-ghost" data-edit="${esc(e.key)}">✎ แก้ไขผลสอบ (ADMIN)</button></div>` : ""}</details>`;
       }
       const r = e.rows[0], dj = e.detail || { a: [], c: [] }, bank = d.bank;
       const wrong = dj.a.concat(dj.c).filter((x) => !x[2]).map((x) => (bank.find((q) => q.qid === x[0]) || { q: x[0] }).q);
@@ -249,6 +251,45 @@
     $("#psClose", body).onclick = () => dlg.close();
     const pe = $("#psExam", body); if (pe) pe.onclick = () => { dlg.close(); X.form = Object.assign({}, X.form, { empId: u.empId, position: u.position || "", showAll: false, bsig: "" }); X.preset = { empId: u.empId, kind: "B" }; A().setView("exam"); };
     const pr = $("#psReq", body); if (pr) pr.onclick = () => openReqDlg("EMP", empId);
+    $$("[data-edit]", body).forEach((b) => (b.onclick = () => openEditB(empId, b.dataset.edit)));
+  }
+
+  // ------------------------------------------------------------ ADMIN: correct a past practical session (scores + levels recomputed, no history kept)
+  function openEditB(empId, key) {
+    const body = $("#examDlgBody"), { API, S } = A(), e = (X.psSess || {})[key];
+    if (!e || !e.detail) { A().toast("ไม่พบรายละเอียดการสอบนี้", "ng"); return; }
+    const lines = {}, order = [];
+    (e.detail.b || []).forEach((x) => { const p = pById(x[0]) || { item: x[0], station: "", skill: "" }; const k = (p.station || "") + "|" + p.item; if (!lines[k]) { lines[k] = { p, res: x[1], note: x[2] || "", skills: [], pids: [] }; order.push(k); } lines[k].skills.push(p.skill); lines[k].pids.push(x[0]); if (x[1] === "NG") lines[k].res = "NG"; });
+    const orig = order.map((k) => ({ res: lines[k].res, note: lines[k].note }));
+    const cur = order.map((k) => ({ res: lines[k].res, note: lines[k].note }));
+    const byStation = {}; order.forEach((k, i) => (byStation[lines[k].p.station || "ALL"] = byStation[lines[k].p.station || "ALL"] || []).push(i));
+    const sts = Object.keys(byStation).sort((a, b) => stKey(a).localeCompare(stKey(b)));
+    body.innerHTML = `<h2>✎ แก้ไขผลสอบปฏิบัติ</h2><div class="muted">${esc(empId)} · ${esc(modelShort(e.model))} · ${esc(e.date)} · ผู้ประเมินเดิม ${esc(e.assessor || "-")}</div>
+      <div class="banner warn mt">แก้ได้เฉพาะผลรายข้อและหมายเหตุ ระบบคำนวณคะแนนและ Level ใหม่ (ไม่เก็บประวัติการแก้)</div>
+      ${sts.map((st) => `<div class="ps-st"><h4>${esc(st === "ALL" ? "ทั่วไป" : st)}</h4>${byStation[st].map((i) => { const x = lines[order[i]];
+        return `<div class="ed-it" data-i="${i}"><div class="ed-t"><b>${esc(x.p.item)}</b> <span class="exb-sk">${esc(Array.from(new Set(x.skills)).join(" · "))}</span></div>
+          <div class="exb-r seg">${["OK", "NG", "NA"].map((v) => `<button data-v="${v}" class="${x.res === v ? "active" : ""}">${v === "NA" ? "N/A" : v}</button>`).join("")}</div>
+          <input class="input ed-n" placeholder="หมายเหตุ" value="${esc(x.note)}"></div>`; }).join("")}</div>`).join("")}
+      <div class="row gap-s end mt wrap"><button class="btn btn-ghost" id="edBack">ยกเลิก</button><button class="btn btn-primary" id="edSave" disabled>บันทึกการแก้ไข</button></div>`;
+    const changedList = () => cur.map((c, i) => (c.res !== orig[i].res || c.note !== orig[i].note ? i : -1)).filter((i) => i >= 0);
+    const upd = () => { $("#edSave", body).disabled = !changedList().length; };
+    $$(".ed-it", body).forEach((row) => {
+      const i = Number(row.dataset.i);
+      $$("button[data-v]", row).forEach((b) => (b.onclick = () => { cur[i].res = b.dataset.v; $$("button", row).forEach((y) => y.classList.toggle("active", y === b)); row.classList.toggle("ed-changed", cur[i].res !== orig[i].res || cur[i].note !== orig[i].note); upd(); }));
+      $(".ed-n", row).oninput = (ev) => { cur[i].note = ev.target.value; row.classList.toggle("ed-changed", cur[i].res !== orig[i].res || cur[i].note !== orig[i].note); upd(); };
+    });
+    $("#edBack", body).onclick = () => openPerson(empId);
+    $("#edSave", body).onclick = async () => {
+      const btn = $("#edSave", body); btn.disabled = true; btn.textContent = "กำลังบันทึก…";
+      const changes = [].concat(...changedList().map((i) => lines[order[i]].pids.map((pid) => ({ pid, res: cur[i].res, note: cur[i].note }))));
+      try {
+        const r = await API.submit("examedit", { empId: S.user.empId, name: S.user.name, examId: key, changes });
+        A().toast(r.queued ? "ออฟไลน์: จะบันทึกการแก้ไขเมื่อต่อเน็ตได้" : "แก้ไขแล้ว คำนวณคะแนนใหม่", r.queued ? "warn" : "ok");
+        X.sm = null; X.results = null; X.psSess = null;
+        try { X.sm = await API.skillMatrix(); } catch (x) { /* ignore */ }
+        openPerson(empId);
+      } catch (err) { A().toast("แก้ไขไม่ได้: " + err.message, "ng"); btn.disabled = false; btn.textContent = "บันทึกการแก้ไข"; }
+    };
   }
 
   // ------------------------------------------------------------ choose which skills a position / a person must take (no sheet editing)
@@ -984,6 +1025,26 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
     submit(job) {
       const { API } = A(), dd = job.data;
       if (job.kind === "exambank") { API.LS.set(DK.bank, { version: dd.version, config: dd.config, bank: dd.bank, practical: dd.practical, images: dd.images || {} }); return { ok: true, warnings: [], counts: { bank: dd.bank.length } }; }
+      if (job.kind === "examedit") {
+        const d = demoBank(), set = d.settings, byP = {}; d.practical.forEach((p) => (byP[p.pid] = p));
+        const ch = {}; (dd.changes || []).forEach((c) => (ch[c.pid] = c));
+        const list = API.LS.get(DK.res, []); let n = 0;
+        list.forEach((o) => {
+          if (o.kind !== "B" || !(o.examId === dd.examId || o.examId.indexOf(dd.examId + "-") === 0)) return;
+          let det; try { det = JSON.parse(o.detail || "{}"); } catch (x) { return; }
+          let changed = 0;
+          det.b = (det.b || []).map((x) => { const c = ch[x[0]]; if (c && (c.res !== x[1] || (c.note || "") !== (x[2] || ""))) { changed++; return [x[0], c.res, c.note || ""]; } return x; });
+          if (!changed) return;
+          let got = 0, max = 0; const cc = [];
+          det.b.forEach((x) => { const p = byP[x[0]]; if (!p || !x[1] || x[1] === "NA") return; max += p.pts; if (x[1] === "OK") got += p.pts; else if (p.cc) cc.push(p.pid); });
+          o.b = max ? Math.round(10 * got / max * set.B_MAX) / 10 : null;
+          const lv = levelOf({ a: null, b: o.b, c: null }, set, !!o.taught, cc.length > 0);
+          o.total = lv.total; o.level = lv.level; o.ccFail = cc.join(", ");
+          o.detail = JSON.stringify(det); n++;
+        });
+        API.LS.set(DK.res, list);
+        return n ? { ok: true, warnings: [], updated: n } : { ok: false, error: "ไม่พบผลสอบที่ตรงกัน หรือไม่มีอะไรเปลี่ยน" };
+      }
       if (job.kind === "skillreq") {
         const req = API.LS.get(DK.req, { pos: {}, emp: {} }), m = dd.scope === "EMP" ? req.emp : req.pos, k = dd.scope === "EMP" ? dd.key : String(dd.key).toUpperCase();
         if (dd.scope === "NOP") { if (dd.reset) delete req.nop; else req.nop = dd.skills || []; }
