@@ -10,7 +10,7 @@
     models: CFG.MODELS.slice(), stations: CFG.STATIONS.slice(),
     user: API.normUser(LS.get("piu.user", null)),
     model: LS.get("piu.model", CFG.MODELS[0].code),
-    station: null, tab: "ows", lang: LS.get("piu.lang", "TH"),
+    station: null, tab: "ows", lang: LS.get("piu.lang", (window.PIU_I18N && PIU_I18N.docLang) || "TH"),
     shift: null, status: null,
     daily: {}, fp: {}, scanRes: "OK",
     view: "line", ngFilter: "open", docLang: "", docType: "", report: null
@@ -55,6 +55,8 @@
     const t = new Date(date + "T" + (time || "00:00") + ":00");
     return Math.max(0, Math.floor((Date.now() - t.getTime()) / 60000));
   }
+  const LOC = (window.PIU_I18N && PIU_I18N.locale) || "th-TH";
+  const T = (x) => (window.PIU_I18N ? PIU_I18N.t(x) : x);
   const fmtMin = (m) => (m >= 60 ? Math.floor(m / 60) + " ชม. " + (m % 60) + " น." : m + " นาที");
   function itemsFor(type) {
     return S.master.filter((m) => m.type === type && match(m.model, S.model) && (type === "DAILY" || match(m.station, S.station)));
@@ -63,10 +65,10 @@
   // ======================= header =======================
   function tick() {
     const d = new Date();
-    $("#gateTime").textContent = d.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", hour12: false });
-    $("#gateClock").textContent = d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + " · " + shiftName(autoShift(d));
-    $("#clock").textContent = d.toLocaleTimeString("th-TH", { hour12: false });
-    $("#dateText").textContent = d.toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    $("#gateTime").textContent = d.toLocaleTimeString(LOC, { hour: "2-digit", minute: "2-digit", hour12: false });
+    $("#gateClock").textContent = d.toLocaleDateString(LOC, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + " · " + shiftName(autoShift(d));
+    $("#clock").textContent = d.toLocaleTimeString(LOC, { hour12: false });
+    $("#dateText").textContent = d.toLocaleDateString(LOC, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
     const sh = autoShift(d);
     $("#shiftText").textContent = shiftName(sh);
     if (!S.shift) S.shift = sh;
@@ -741,7 +743,7 @@
       (((r.downtime || {}).list) || []).forEach((x) => L.push([x.station, x.start, x.end || "ยังไม่ปิด", x.minutes || 0, x.category, x.detail || ""]));
       L.push([""], ["รายการสแกนทั้งหมด"], tr.header || []);
       (tr.rows || []).forEach((row) => L.push(row));
-      const csv = L.map((row) => row.map((v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+      const csv = L.map((row) => row.map((v) => '"' + String(v == null ? "" : T(v)).replace(/"/g, '""') + '"').join(",")).join("\r\n");
       const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `PIU_ShiftReport_${S.model}_${date}.csv`; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -767,7 +769,7 @@
       const d = new Date();
       const D = {
         date, isToday: date === API.ymd(), nowMin: d.getHours() * 60 + d.getMinutes(),
-        generated: new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" }).format(d) + " " + API.hm() + " น.",
+        generated: new Intl.DateTimeFormat(LOC, { day: "numeric", month: "short", year: "numeric" }).format(d) + " " + API.hm() + " น.",
         user: S.user ? S.user.name : "", line: CFG.LINE_NAME || "PIU Line", shiftName: (sw.sh.name || "กะเช้า") + ` ${sw.sh.start}–${sw.sh.end}` + (sw.useOt ? " + OT" : ""),
         target: CFG.OEE_TARGET || 85, win: sw.win, otWin: sw.useOt && sw.sh.ot ? sw.sh.ot.map(toMin) : null,
         models: S.models.map((m, i) => ({ code: m.code, short: m.short, ct: m.ct || (CFG.IDEAL_CT_SEC || {})[m.code] || 0, plan: reps[i] && reps[i].plan, report: reps[i], oee: reps[i] ? oeeCalc(reps[i], m.code, date) : null })),
@@ -780,6 +782,7 @@
       f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
       document.body.appendChild(f);
       const doc = f.contentWindow.document; doc.open(); doc.write(html); doc.close();
+      if (window.PIU_I18N) PIU_I18N.apply(doc);
       const oldTitle = document.title; document.title = `PIU-Production-Report_${date}`;
       await new Promise((r) => (doc.readyState === "complete" ? r() : f.addEventListener("load", r, { once: true })));
       try { await Promise.race([doc.fonts.ready, new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* ignore */ }
@@ -915,7 +918,7 @@
   function renderPackRes() {
     $$("#pkRes button").forEach((b) => b.classList.toggle("active", b.dataset.res === PK.res));
     $("#pkDefectRow").hidden = PK.res !== "NG";
-    if (PK.res === "NG") $("#pkDefect").innerHTML = `<option value="">เลือกอาการ NG…</option>` + defectList().map((d) => `<option>${esc(d)}</option>`).join("");
+    if (PK.res === "NG") $("#pkDefect").innerHTML = `<option value="">เลือกอาการ NG…</option>` + defectList().map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
   }
   // ADMIN: an unknown box barcode is bound to a model in one tap (saved to Master, Type MODEL, column Barcode)
   function hidePackReg() { const b = $("#pkReg"); b.hidden = true; b.innerHTML = ""; }
@@ -1084,7 +1087,7 @@
     ngCurrent = n; ngResult = "REPAIRED";
     $("#ngInfo").textContent = `${n.serial} · ${n.station} · ${n.time}`;
     const defs = defectList();
-    $("#ngDefects").innerHTML = defs.map((d) => `<button type="button" class="${n.remark === d ? "sel" : ""}">${esc(d)}</button>`).join("");
+    $("#ngDefects").innerHTML = defs.map((d) => `<button type="button" data-v="${esc(d)}" class="${n.remark === d ? "sel" : ""}">${esc(d)}</button>`).join("");
     $("#ngDefectOther").value = defs.includes(n.remark) ? "" : (n.remark || "");
     $("#ngCause").value = ""; $("#ngAction").value = "";
     $$("#ngForm .res").forEach((b) => b.classList.toggle("active", b.dataset.r === "REPAIRED"));
@@ -1093,7 +1096,7 @@
   async function saveNg(e) {
     e.preventDefault();
     const sel = $("#ngDefects button.sel");
-    const defect = $("#ngDefectOther").value.trim() || (sel ? sel.textContent : "");
+    const defect = $("#ngDefectOther").value.trim() || (sel ? sel.dataset.v || sel.textContent : "");
     if (!defect) { toast("เลือกอาการเสีย", "warn"); return; }
     const data = { serial: ngCurrent.serial, model: S.model, station: ngCurrent.station, defect, cause: $("#ngCause").value.trim(), action: $("#ngAction").value.trim(), result: ngResult, empId: S.user.empId, name: S.user.name };
     try { const r = await API.submit("ng", data); $("#ngDlg").close(); toast(r.sent ? "บันทึกการซ่อมแล้ว" : "บันทึกในเครื่อง รอส่ง", r.sent ? "ok" : "warn"); refreshStatus(); }
@@ -1123,7 +1126,7 @@
     if (a) { closeAndon(code, a); return; }
     andonStation = code;
     $("#andonSt").textContent = code;
-    $("#andonCats").innerHTML = andonList().map((c) => `<button type="button">${esc(c)}</button>`).join("");
+    $("#andonCats").innerHTML = andonList().map((c) => `<button type="button" data-v="${esc(c)}">${esc(c)}</button>`).join("");
     $("#andonDetail").value = "";
     $("#andonDlg").showModal();
   }
@@ -1131,7 +1134,7 @@
     e.preventDefault();
     const sel = $("#andonCats button.sel");
     if (!sel) { toast("เลือกสาเหตุ", "warn"); return; }
-    const data = { id: API.uid(), model: S.model, station: andonStation, category: sel.textContent, detail: $("#andonDetail").value.trim(), empId: S.user.empId, name: S.user.name };
+    const data = { id: API.uid(), model: S.model, station: andonStation, category: sel.dataset.v || sel.textContent, detail: $("#andonDetail").value.trim(), empId: S.user.empId, name: S.user.name };
     try {
       const r = await API.submit("andon_open", data); $("#andonDlg").close(); beep(false);
       toast(r.sent ? `เรียก Andon ${andonStation} แล้ว` : "บันทึกในเครื่อง รอส่ง", "ng");

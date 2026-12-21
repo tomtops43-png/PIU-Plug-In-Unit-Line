@@ -414,3 +414,4 @@ html.tv-on, html.tv-on body { overflow: hidden !important; }
 .tv .tv-side .db-mv b { font-size: calc(var(--u) * 1.6); }
 .tv .tv-side .db-mrow { padding: calc(var(--u) * .3) 0; gap: calc(var(--u) * .3) calc(var(--u) * .8); }
 .tv .tv-side .db-ms { display: none; }
+.tv-ctl .tv-lang { font-size: max(15px, calc(var(--u) * 1.05)); font-weight: 800; }

@@ -14,7 +14,7 @@
   const toMin = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
   const hh = (h) => String(h).padStart(2, "0") + ":00";
   const overlap = (iv, a, b) => iv.reduce((t, [x, y]) => t + Math.max(0, Math.min(y, b) - Math.max(x, a)), 0);
-  const thDate = (ymd) => { try { const [y, m, d] = ymd.split("-").map(Number); return new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" }).format(new Date(y, m - 1, d)); } catch (e) { return ymd; } };
+  const thDate = (ymd) => { try { const [y, m, d] = ymd.split("-").map(Number); return new Intl.DateTimeFormat(((window.PIU_I18N && PIU_I18N.locale) || "th-TH"), { day: "numeric", month: "short", year: "numeric" }).format(new Date(y, m - 1, d)); } catch (e) { return ymd; } };
 
   function calc(D) {
     const T = (D.target || 85) / 100;

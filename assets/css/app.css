@@ -1182,3 +1182,27 @@ textarea.ux-in { height: auto; min-height: 84px; padding-top: 12px; resize: vert
   .ux-acts:has(> .btn:nth-child(3)) { grid-template-columns: 1fr 1fr; }
   .ux-acts:has(> .btn:nth-child(3)) .btn[data-act="yes"] { grid-column: 1 / -1; order: -1; }
 }
+
+/* ---------- language switch TH / EN / 中文 (assets/js/i18n.js) ---------- */
+.lang-pill { gap: 5px; padding: 0 12px; }
+.lang-pill .ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.lang-pill span { font-weight: 700; letter-spacing: .02em; }
+.lang-menu { position: fixed; z-index: 3000; min-width: 190px; padding: 6px; border-radius: 14px; background: var(--panel-solid); border: 1px solid var(--line-strong); box-shadow: var(--shadow); display: grid; gap: 2px; animation: langIn .14s ease-out; }
+.lang-menu button { display: grid; grid-template-columns: 44px 1fr 18px; align-items: center; gap: 6px; min-height: 46px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font: 600 16px var(--font); text-align: left; cursor: pointer; }
+.lang-menu button b { font: 700 13px var(--mono); color: var(--muted); }
+.lang-menu button:hover, .lang-menu button.on { background: var(--panel-2); }
+.lang-menu button.on b, .lang-menu button i { color: var(--accent); font-style: normal; }
+@keyframes langIn { from { opacity: 0; transform: translateY(-4px); } }
+.gate-card { position: relative; }
+.gc-lang { display: inline-flex; justify-self: end; gap: 2px; padding: 3px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); margin-bottom: -2px; }
+.gc-lang button { min-width: 48px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: 700 14px var(--font); cursor: pointer; }
+.gc-lang button.active { background: var(--panel-solid); color: var(--accent); box-shadow: 0 1px 4px rgba(15, 30, 60, .15); }
+.lang-seg button { min-height: 44px; }
+:root[data-lang="zh"] body { font-family: var(--font), "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+@media (max-width: 820px) {
+  .lang-pill { padding: 0 9px; }
+  .lang-pill .ico { display: none; }
+}
+.lang-pill { white-space: nowrap; flex: none; }
+@media (max-width: 820px) { .lang-pill { padding: 0 8px; font-size: 12px; } }
+@media (max-width: 420px) { .top-actions { gap: 4px; } .lang-pill { padding: 0 7px; } }
