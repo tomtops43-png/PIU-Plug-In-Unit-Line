@@ -55,6 +55,8 @@
     const t = new Date(date + "T" + (time || "00:00") + ":00");
     return Math.max(0, Math.floor((Date.now() - t.getTime()) / 60000));
   }
+  const LATE_MIN = () => Number(CFG.ANDON_LATE_MIN) || 10;
+  const andonLate = (a) => !!a && minutesSince(a.date, a.start) >= LATE_MIN();
   const LOC = (window.PIU_I18N && PIU_I18N.locale) || "th-TH";
   const T = (x) => (window.PIU_I18N ? PIU_I18N.t(x) : x);
   const fmtMin = (m) => (m >= 60 ? Math.floor(m / 60) + " ชม. " + (m % 60) + " น." : m + " นาที");
@@ -114,7 +116,7 @@
     const dailyDone = !!(S.status && S.status.daily && S.status.daily[S.shift]);
     const fp = st.fp;
     let cls = "s-idle";
-    if (st.andon) cls = "s-ng s-andon";
+    if (st.andon) cls = "s-ng s-andon" + (andonLate(st.andon) ? " late" : "");
     else if (st.ng > 0 || (fp && fp.result === "NG")) cls = "s-ng";
     else if (dailyDone && fp && fp.result === "OK") cls = "s-ok";
     else if (dailyDone || fp) cls = "s-warn";
@@ -147,7 +149,7 @@
       const stOf = (c) => (S.status && S.status.stations && S.status.stations[c]) || {};
       const pack = s.code === API.PACK_ST;
       const ng = pack ? (x.st.ng || 0) + (stOf("ST.07").ng || 0) : s.code === "ST.07" ? 0 : (x.st.ng || 0);
-      return (pos, arr) => `<button class="st-node ${x.cls}${pack ? " st-pack" : ""}" data-station="${s.code}" style="${pos}">${arr}
+      return (pos, arr) => `<button class="st-node ${x.cls}${pack ? " st-pack" : ""}" data-station="${s.code}"${x.st.andon ? ` data-late-since="${esc(x.st.andon.date)}|${esc(x.st.andon.start)}"` : ""} style="${pos}">${arr}
           ${x.st.andon ? `<span class="andon-tag">🚨 ANDON</span>` : ""}
           ${i === 0 ? `<span class="io-tag">INPUT</span>` : ""}${i === S.stations.length - 1 ? `<span class="io-tag out">OUTPUT</span>` : ""}
           <div class="st-code">${s.code}</div>
@@ -176,7 +178,7 @@
     $("#kpiOeeFoot").textContent = o && o.planned ? `A ${pctTxt(o.A)} · P ${pctTxt(o.P)} · Q ${pctTxt(o.Q)}` : "เริ่มคำนวณเมื่อเริ่มกะ";
     const andon = (S.status && S.status.andon) || [];
     $("#andonStrip").hidden = !andon.length;
-    $("#andonStrip").innerHTML = andon.map((a) => `<button class="andon-pill" data-andon-st="${esc(a.station)}">🚨 <span class="mono">${esc(a.station)}</span> ${esc(a.category)} · ${fmtMin(minutesSince(a.date, a.start))}</button>`).join("");
+    $("#andonStrip").innerHTML = andon.map((a) => `<button class="andon-pill${andonLate(a) ? " late" : ""}" data-andon-st="${esc(a.station)}" data-late-since="${esc(a.date)}|${esc(a.start)}">🚨 <span class="mono">${esc(a.station)}</span> ${esc(a.category)} · ${fmtMin(minutesSince(a.date, a.start))}</button>`).join("");
     $("#navAndon").hidden = !andon.length; $("#navAndon").textContent = andon.length;
     const openNg = ((S.status && S.status.ngList) || []).filter((n) => !n.repair).length;
     $("#navNg").hidden = !openNg; $("#navNg").textContent = openNg;
@@ -1109,7 +1111,7 @@
   function renderAndon() {
     $("#andonGrid").innerHTML = S.stations.map((s) => {
       const a = andonOf(s.code); const info = stationInfo(s.code);
-      return a ? `<button class="andon-card on" data-andon-st="${s.code}"><div class="st-code">${s.code}</div><div class="timer" data-since="${esc(a.date)}|${esc(a.start)}">${fmtMin(minutesSince(a.date, a.start))}</div><small>${esc(a.category)}${a.detail ? " · " + esc(a.detail) : ""}</small><small>แตะเพื่อปิด</small></button>`
+      return a ? `<button class="andon-card on${andonLate(a) ? " late" : ""}" data-andon-st="${s.code}" data-late-since="${esc(a.date)}|${esc(a.start)}"><div class="st-code">${s.code}</div><div class="timer" data-since="${esc(a.date)}|${esc(a.start)}">${fmtMin(minutesSince(a.date, a.start))}</div><small>${esc(a.category)}${a.detail ? " · " + esc(a.detail) : ""}</small><small>แตะเพื่อปิด</small></button>`
         : `<button class="andon-card" data-andon-st="${s.code}"><div class="st-code">${s.code}</div><small>${esc(info.name)}</small><small class="muted">แตะเพื่อเรียก</small></button>`;
     }).join("");
     const dt = (S.status && S.status.downtime) || { minutes: 0, list: [] };
@@ -1436,7 +1438,19 @@
   // andon timers tick
   setInterval(() => {
     $$("[data-since]").forEach((el) => { const [d, t] = el.dataset.since.split("|"); el.textContent = fmtMin(minutesSince(d, t)); });
+    $$("[data-late-since]").forEach((el) => { const [d, t] = el.dataset.lateSince.split("|"); el.classList.toggle("late", minutesSince(d, t) >= LATE_MIN()); });
   }, 15000);
+
+  // banner on every page: offline, or records still waiting in the offline queue
+  let queueN = 0;
+  function renderNetBanner() {
+    const on = navigator.onLine, b = $("#netBanner"); if (!b) return;
+    b.hidden = on && !queueN;
+    b.classList.toggle("off", !on);
+    $("#nbState").textContent = on ? "กำลังส่ง" : "ออฟไลน์";
+    $("#nbQ").hidden = !queueN; $("#nbN").textContent = queueN;
+    document.body.classList.toggle("has-net-banner", !b.hidden);
+  }
 
   // ======================= login / settings =======================
   let afterLogin = null;
@@ -1742,9 +1756,9 @@
       }
     };
     $("#gateFirst").onclick = () => openUserDlg(null);
-    window.addEventListener("online", () => { renderNet(); API.flush().then(refreshStatus); });
-    window.addEventListener("offline", renderNet);
-    API.onQueue((n) => { $("#queueCount").textContent = n; $("#queuePill").classList.toggle("has-queue", n > 0); });
+    window.addEventListener("online", () => { renderNet(); renderNetBanner(); API.flush().then(refreshStatus); });
+    window.addEventListener("offline", () => { renderNet(); renderNetBanner(); });
+    API.onQueue((n) => { $("#queueCount").textContent = n; $("#queuePill").classList.toggle("has-queue", n > 0); queueN = n; renderNetBanner(); });
     bindPack();
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.station && S.view === "line" && !$("dialog[open]")) closeStation(); });
   }

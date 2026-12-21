@@ -17,11 +17,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <script src="assets/js/i18n-dict.js?v=45"></script>
-  <script src="assets/js/i18n.js?v=45"></script>
-  <link rel="stylesheet" href="assets/css/app.css?v=45">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=45">
-  <link rel="stylesheet" href="assets/css/dashboard.css?v=45">
+  <script src="assets/js/i18n-dict.js?v=46"></script>
+  <script src="assets/js/i18n.js?v=46"></script>
+  <link rel="stylesheet" href="assets/css/app.css?v=46">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=46">
+  <link rel="stylesheet" href="assets/css/dashboard.css?v=46">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -165,6 +165,9 @@
   </div>
 
   <div class="bg-grid" aria-hidden="true"></div>
+
+  <!-- offline / unsent-queue banner (all pages) -->
+  <div id="netBanner" class="net-banner" role="status" aria-live="polite" hidden><span class="nb-dot"></span><span id="nbState">ออฟไลน์</span><span id="nbQ"> · <span>รอส่ง</span> <b translate="no" id="nbN">0</b> <span>รายการ</span></span></div>
 
   <!-- ============ TOP BAR ============ -->
   <header class="topbar">
@@ -687,15 +690,15 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=45"></script>
-  <script src="assets/js/mobile.js?v=45"></script>
-  <script src="assets/js/ui-dialog.js?v=45"></script>
-  <script src="assets/js/api.js?v=45"></script>
-  <script src="assets/js/report-pdf.js?v=45"></script>
-  <script src="assets/js/app.js?v=45"></script>
-  <script src="assets/js/history.js?v=45"></script>
-  <script src="assets/js/dashboard.js?v=45"></script>
-  <script src="assets/js/exam.js?v=45"></script>
+  <script src="assets/js/config.js?v=46"></script>
+  <script src="assets/js/mobile.js?v=46"></script>
+  <script src="assets/js/ui-dialog.js?v=46"></script>
+  <script src="assets/js/api.js?v=46"></script>
+  <script src="assets/js/report-pdf.js?v=46"></script>
+  <script src="assets/js/app.js?v=46"></script>
+  <script src="assets/js/history.js?v=46"></script>
+  <script src="assets/js/dashboard.js?v=46"></script>
+  <script src="assets/js/exam.js?v=46"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

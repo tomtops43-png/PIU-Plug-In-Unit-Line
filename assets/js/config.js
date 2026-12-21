@@ -67,6 +67,7 @@ window.PIU_CONFIG = {
             "ทดสอบไม่ผ่าน Load", "ชิ้นงานเสียหาย / รอยขีดข่วน"],
 
   // สาเหตุ Andon (เพิ่ม/แก้ได้ในชีต Master: Type = ANDON)
+  ANDON_LATE_MIN: 10, // an Andon open this many minutes turns dark red and blinks (Andon page, line overview, Dashboard/TV)
   ANDON_CATEGORIES: ["ขาดวัสดุ / ชิ้นส่วน", "เครื่องมือ / เครื่องจักรเสีย", "ปัญหาคุณภาพ", "ตู้ทดสอบมีปัญหา", "รอหัวหน้า / ช่าง", "ความปลอดภัย", "อื่น ๆ"],
 
   // ส่งคิวที่ค้างทุกกี่วินาที เมื่อออนไลน์
