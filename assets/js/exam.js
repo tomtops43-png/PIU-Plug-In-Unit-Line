@@ -16,6 +16,8 @@
   const n1 = (v) => (v == null || isNaN(v) ? "–" : (Math.round(v * 10) / 10).toLocaleString("en-US", { maximumFractionDigits: 1 }));
   const CAT_COLORS = { "Station / Process": "#2563eb", "Machine / Tool": "#7c3aed", Quality: "#059669", Safety: "#f59e0b", General: "#64748b" };
   const catColor = (c) => CAT_COLORS[c] || "#0ea5e9";
+  // skill display name: Thai name in Thai UI, the English name (Name column) in English / Chinese UI
+  const skName = (s) => (!s ? "" : window.PIU_I18N && PIU_I18N.lang !== "th" ? (s.name || s.nameTH || "") : (s.nameTH || s.name || ""));
   const LV = [
     { c: "#94a3b8", t: "ยังทำไม่ได้ / ยังไม่ผ่าน" },
     { c: "#f59e0b", t: "ทำได้ภายใต้การดูแล" },
@@ -150,7 +152,7 @@
         <thead>
           <tr class="skm-cat"><th class="sk-l" colspan="3"></th>${cats.map((c) => `<th colspan="${c.n}" style="background:${catColor(c.name)}">${esc(c.name)}</th>`).join("")}<th colspan="2" class="sum">สรุป</th></tr>
           <tr class="skm-sk"><th class="sk-l sk-id">รหัส</th><th class="sk-l sk-nm">ชื่อ</th><th class="sk-l sk-ps">ตำแหน่ง</th>
-            ${skills.map((s) => `<th style="--c:${catColor(s.category)}" title="${esc(s.nameTH || s.name)}">${s.cc ? `<i class="cc">CC</i>` : ""}<div class="vt">${esc(s.name)}</div><small>${esc(s.key)}</small></th>`).join("")}
+            ${skills.map((s) => `<th style="--c:${catColor(s.category)}" title="${esc(skName(s))}">${s.cc ? `<i class="cc">CC</i>` : ""}<div class="vt">${esc(s.name)}</div><small>${esc(s.key)}</small></th>`).join("")}
             <th class="sum-h" title="จำนวนทักษะที่ได้ L3 ขึ้นไป"><div class="vt">ทักษะ</div><small>L3+</small></th><th class="sum-h" title="ทักษะที่ตำแหน่งนี้ต้องผ่าน แต่ยังไม่ถึงเป้า"><div class="vt">ต้องสอบเพิ่ม</div><small>Gap</small></th></tr>
         </thead>
         <tbody>${rows.length ? rows.map((r) => `<tr>
@@ -218,7 +220,7 @@
             <span class="ps-sum">${chip("OK")} ${cnt("OK")} ${chip("NG")} ${cnt("NG")} ${chip("NA")} ${cnt("NA")}</span></summary>
           <div class="ps-sk">${e.rows.slice().sort((a, b) => a.skill.localeCompare(b.skill)).map((r) => `<span class="pill">${esc(r.skill)} · B ${n1(r.b)}${r.ccFail ? " · CC NG" : ""}</span>`).join(" ")}</div>
           ${sts.length ? sts.map((st) => `<div class="ps-st"><h4>${esc(st === "ALL" ? "ทั่วไป" : st)}</h4>
-              ${byStation[st].map((x) => `<div class="ps-it r-${x.res}">${chip(x.res)}<div><b>${esc(x.p.item)}</b> <span class="exb-sk">${esc(Array.from(new Set(x.skills)).join(" · "))}</span>${x.note ? `<div class="muted small">หมายเหตุ: ${esc(x.note)}</div>` : ""}</div></div>`).join("")}
+              ${byStation[st].map((x) => `<div class="ps-it r-${x.res}">${chip(x.res)}<div><b translate="no">${esc(x.p.item)}</b> <span class="exb-sk">${esc(Array.from(new Set(x.skills)).join(" · "))}</span>${x.note ? `<div class="muted small">หมายเหตุ: ${esc(x.note)}</div>` : ""}</div></div>`).join("")}
               ${(phMap[st] || []).length ? `<div class="exh-ph">${phMap[st].map((p2) => `<a href="${esc(/^data:/.test(p2) ? "#" : p2)}" target="_blank" rel="noopener"><img src="${esc(thumb(p2))}" alt="รูป ${esc(st)}" loading="lazy"></a>`).join("")}</div>` : st !== "ALL" ? `<div class="muted small">ไม่มีรูปสถานีนี้</div>` : ""}</div>`).join("") : `<div class="muted small">ไม่มีรายละเอียดรายข้อ</div>`}
           ${extra.length ? `<div class="exh-ph">${extra.map((p2) => `<a href="${esc(/^data:/.test(p2) ? "#" : p2)}" target="_blank" rel="noopener"><img src="${esc(thumb(p2))}" alt="รูปเพิ่ม" loading="lazy"></a>`).join("")}</div>` : ""}
           ${e.rows[0].note ? `<div class="muted small">หมายเหตุผู้ประเมิน: ${esc(e.rows[0].note)}</div>` : ""}
@@ -273,7 +275,7 @@
     body.innerHTML = `<h2>✎ แก้ไขผลสอบปฏิบัติ</h2><div class="muted">${esc(empId)} · ${esc(modelShort(e.model))} · ${esc(e.date)} · ผู้ประเมินเดิม ${esc(e.assessor || "-")}</div>
       <div class="banner warn mt">แก้ได้เฉพาะผลรายข้อและหมายเหตุ ระบบคำนวณคะแนนและ Level ใหม่ (ไม่เก็บประวัติการแก้)</div>
       ${sts.map((st) => `<div class="ps-st"><h4>${esc(st === "ALL" ? "ทั่วไป" : st)}</h4>${byStation[st].map((i) => { const x = lines[order[i]];
-        return `<div class="ed-it" data-i="${i}"><div class="ed-t"><b>${esc(x.p.item)}</b> <span class="exb-sk">${esc(Array.from(new Set(x.skills)).join(" · "))}</span></div>
+        return `<div class="ed-it" data-i="${i}"><div class="ed-t"><b translate="no">${esc(x.p.item)}</b> <span class="exb-sk">${esc(Array.from(new Set(x.skills)).join(" · "))}</span></div>
           <div class="exb-r seg">${["OK", "NG", "NA"].map((v) => `<button data-v="${v}" class="${x.res === v ? "active" : ""}">${v === "NA" ? "N/A" : v}</button>`).join("")}</div>
           <input class="input ed-n" placeholder="หมายเหตุ" value="${esc(x.note)}"></div>`; }).join("")}</div>`).join("")}
       <div class="row gap-s end mt wrap"><button class="btn btn-ghost" id="edBack">ยกเลิก</button><button class="btn btn-primary" id="edSave" disabled>บันทึกการแก้ไข</button></div>`;
@@ -315,10 +317,10 @@
       <select class="input mt" id="rqKey">${scope === "POS" ? positions.map((x) => `<option value="${esc(x.key)}" ${x.key === key ? "selected" : ""}>${esc(x.name)}</option>`).join("")
         : users.map((x) => `<option value="${esc(x.empId)}" ${String(x.empId) === String(key) ? "selected" : ""}>${esc(x.empId + " · " + x.name + (x.position ? " (" + x.position + ")" : ""))}</option>`).join("")}</select>
       <div class="muted small mt">ตอนนี้: <b id="rqSrc">${esc(src)}</b> · ${scope === "POS" ? "มีผลกับทุกคนในตำแหน่งนี้ (ยกเว้นคนที่ตั้งเฉพาะรายคน)" : "มีผลกับคนนี้คนเดียว"}</div>
-      <div class="ex-skills mt" id="rqSkills">${skills.map((s) => `<button data-v="${esc(s.key)}" class="${cur.has(s.key) ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(s.nameTH || s.name)}</span>${s.cc ? `<i class="cc">CC</i>` : ""}</button>`).join("")}</div>
+      <div class="ex-skills mt" id="rqSkills">${skills.map((s) => `<button data-v="${esc(s.key)}" class="${cur.has(s.key) ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(skName(s))}</span>${s.cc ? `<i class="cc">CC</i>` : ""}</button>`).join("")}</div>
       <div class="muted small mt">แตะเพื่อเลือก / เอาออก · ที่เลือกจะขึ้น "สอบ" ในเมทริกซ์ และมีดาวในหน้าเลือกสอบ · ทักษะที่ไม่เลือกยังสอบได้ถ้าต้องการ</div>
       <details class="mt"><summary class="muted small">ทักษะที่สอบข้อเขียนอย่างเดียว (ไม่มีภาคปฏิบัติ) · ตอนนี้ ${nopOf(d).length ? nopOf(d).map(esc).join(" ") : "ไม่มี"}</summary>
-        <div class="ex-skills mt" id="rqNop">${skills.map((s) => `<button data-v="${esc(s.key)}" class="${nopOf(d).includes(s.key) ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(s.nameTH || s.name)}</span></button>`).join("")}</div>
+        <div class="ex-skills mt" id="rqNop">${skills.map((s) => `<button data-v="${esc(s.key)}" class="${nopOf(d).includes(s.key) ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(skName(s))}</span></button>`).join("")}</div>
         <div class="muted small mt">ทักษะที่เลือก: ไม่ต้องรอสอบปฏิบัติ Level คิดจากข้อเขียนอย่างเดียว (เกณฑ์ L ใช้ % ของส่วนที่มี) และไม่มีในเช็คลิสต์สอบปฏิบัติ</div>
         <div class="row gap-s end mt"><button class="btn btn-ghost" id="rqNopSave">บันทึกรายการนี้</button></div></details>
       <div class="row gap-s end mt wrap"><button class="btn btn-ghost" id="rqReset">ใช้ค่าตั้งต้น${scope === "EMP" ? "ตามตำแหน่ง" : ""}</button><button class="btn btn-ghost" id="rqClose">ปิด</button><button class="btn btn-primary" id="rqSave">บันทึก</button></div>`;
@@ -353,12 +355,12 @@
     const u = ((X.sm && X.sm.users) || X.users || []).find((x) => String(x.empId) === String(empId)) || { empId, name: "" };
     const cfg = (X.sm && X.sm.config) || (X.data && X.data.config) || [];
     const sk = skillsOf(cfg).find((s) => s.key === skill) || { key: skill, name: skill };
-    body.innerHTML = `<h2>${esc(sk.key)} · ${esc(sk.nameTH || sk.name)}</h2><div class="muted">${esc(u.empId)} ${esc(u.name)}</div><div class="empty">กำลังโหลดประวัติสอบ…</div>`;
+    body.innerHTML = `<h2>${esc(sk.key)} · ${esc(skName(sk))}</h2><div class="muted">${esc(u.empId)} ${esc(u.name)}</div><div class="empty">กำลังโหลดประวัติสอบ…</div>`;
     dlg.showModal();
     let list = [];
     try { list = (await API.examResults(empId, skill)).results || []; } catch (e) { body.querySelector(".empty").textContent = "โหลดไม่ได้: " + e.message; }
     const canExam = API.can(S.user, "exam");
-    body.innerHTML = `<h2>${esc(sk.key)} · ${esc(sk.nameTH || sk.name)} ${sk.cc ? `<i class="cc">CC</i>` : ""}</h2><div class="muted">${esc(u.empId)} ${esc(u.name)} ${u.position ? "· " + esc(u.position) : ""}</div>
+    body.innerHTML = `<h2>${esc(sk.key)} · ${esc(skName(sk))} ${sk.cc ? `<i class="cc">CC</i>` : ""}</h2><div class="muted">${esc(u.empId)} ${esc(u.name)} ${u.position ? "· " + esc(u.position) : ""}</div>
       ${list.length ? list.map((r, i) => `<div class="exh ${i ? "old" : ""}">
           <div class="exh-top">${r.kind ? "" : lvChip(r.level)}<b>${n1(r.total)} คะแนน</b>${r.kind ? `<span class="pill">${r.kind === "W" ? "ข้อเขียน" : "ปฏิบัติ"}</span>` : ""}<span class="muted">${esc(r.date)} ${esc(r.time || "")} · ${esc(modelShort(r.model))} · ผู้ประเมิน ${esc(r.assessor || r.assessorId)}</span>${i ? "" : `<span class="pill">ล่าสุด</span>`}</div>
           <div class="exh-sc"><span>A ข้อเขียน <b>${n1(r.a)}</b></span><span>B ปฏิบัติ <b>${n1(r.b)}</b></span><span>C แก้ปัญหา <b>${n1(r.c)}</b></span>${r.taught ? `<span>สอนงานผู้อื่นแล้ว</span>` : ""}${r.ccFail ? `<span class="ng-t">ผิด CC: ${esc(r.ccFail)}</span>` : ""}</div>
@@ -495,7 +497,7 @@
         <label class="lbl">ทักษะที่สอบ ${need.length ? `<span class="muted small">ตำแหน่งนี้ต้องสอบ <b>${need.length}</b> ทักษะ (★ = ต้องผ่าน)</span>` : ""} ${toggleBtn}</label>
         <div class="ex-skills" id="exSkill">${skills.filter((s) => vis(s.key)).map((s) => {
           const lv = X.sm && X.sm.levels && cand ? ((X.sm.levels[cand.empId] || {})[s.key]) : null;
-          return `<button data-v="${esc(s.key)}" class="${f.skill === s.key ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(s.nameTH || s.name)}</span>${need.includes(s.key) ? `<i class="star">★</i>` : ""}${s.cc ? `<i class="cc">CC</i>` : ""}${lv ? `<em>${lv.pending ? `<span class="lv lv-wait">รอ ${lv.pending === "B" ? "B" : "A·C"}</span>` : lvChip(lv.level)}</em>` : ""}</button>`;
+          return `<button data-v="${esc(s.key)}" class="${f.skill === s.key ? "on" : ""}" style="--c:${catColor(s.category)}"><b>${esc(s.key)}</b><span>${esc(skName(s))}</span>${need.includes(s.key) ? `<i class="star">★</i>` : ""}${s.cc ? `<i class="cc">CC</i>` : ""}${lv ? `<em>${lv.pending ? `<span class="lv lv-wait">รอ ${lv.pending === "B" ? "B" : "A·C"}</span>` : lvChip(lv.level)}</em>` : ""}</button>`;
         }).join("")}</div>
         ${f.skill ? `<div class="ex-pool">คลังข้อสอบสำหรับชุดนี้: ข้อเขียน A <b>${nA}</b> ข้อ (สุ่ม ${Math.min(nA, set.A_COUNT)}) · แก้ปัญหา C <b>${nC}</b> ข้อ (สุ่ม ${Math.min(nC, set.C_COUNT)})
             ${!nA && !nC ? `<div class="err">ไม่มีข้อสอบข้อเขียนสำหรับทักษะ / รุ่นนี้ ลองเลือก "ทุกรุ่น" หรือเพิ่มในชีต ExamBank</div>` : ""}</div>` : ""}
@@ -505,7 +507,7 @@
         <div class="card-head"><h3>🛠 สอบปฏิบัติ (B) ประกอบทั้งชิ้น</h3><span class="muted small">สอบ 1 ครั้งต่อรุ่น: ให้พนักงานประกอบให้ดูทั้งชิ้น ผู้ประเมินเช็คตามสถานี คะแนนไปเติมให้แต่ละทักษะเอง</span></div>
         ${specificModel ? `<label class="lbl">ทักษะที่ให้คะแนนในรอบนี้ <span class="muted small">(เริ่มต้น = ทักษะที่ตำแหน่งนี้ต้องผ่าน · แตะเพื่อเพิ่ม / เอาออก)</span></label>
           <div class="ex-skills" id="exBSkills">${avail.filter((k) => vis(k) || f.bskills.includes(k)).map((k) => { const sk = skills.find((x) => x.key === k) || { key: k, name: k };
-            return `<button data-v="${esc(k)}" class="${f.bskills.includes(k) ? "on" : ""}" style="--c:${catColor(sk.category)}"><b>${esc(k)}</b><span>${esc(sk.nameTH || sk.name)}</span>${need.includes(k) ? `<i class="star">★</i>` : ""}${sk.cc ? `<i class="cc">CC</i>` : ""}</button>`; }).join("") || `<div class="empty">ยังไม่มีทักษะที่สอบข้อเขียนผ่าน (ต้องผ่านข้อเขียนก่อนจึงสอบปฏิบัติได้) หรือไม่มีหัวข้อปฏิบัติสำหรับตำแหน่ง / รุ่นนี้</div>`}</div>
+            return `<button data-v="${esc(k)}" class="${f.bskills.includes(k) ? "on" : ""}" style="--c:${catColor(sk.category)}"><b>${esc(k)}</b><span>${esc(skName(sk))}</span>${need.includes(k) ? `<i class="star">★</i>` : ""}${sk.cc ? `<i class="cc">CC</i>` : ""}</button>`; }).join("") || `<div class="empty">ยังไม่มีทักษะที่สอบข้อเขียนผ่าน (ต้องผ่านข้อเขียนก่อนจึงสอบปฏิบัติได้) หรือไม่มีหัวข้อปฏิบัติสำหรับตำแหน่ง / รุ่นนี้</div>`}</div>
           <div class="ex-pool">เช็คลิสต์รอบนี้ <b>${nB}</b> หัวข้อ จาก ${f.bskills.length} ทักษะ · สถานีที่เกี่ยวข้อง: ${esc(bStations(d, f.position, f.model, f.bskills).join(", ") || "-")}</div>`
           : `<div class="ex-pool">เลือก <b>รุ่น</b> ที่จะประกอบ (KSB100 หรือ KSB125) ด้านบนก่อน</div>`}
         <div class="row gap-s end mt"><button class="btn btn-primary btn-lg" id="exGoB" ${!nB ? "disabled" : ""}>เริ่มสอบปฏิบัติ ▶</button></div>
@@ -578,7 +580,7 @@
     Object.keys(dr).forEach((k) => { const r = dr[k]; if (!r || r.saved || !r.cand) return; draftRows.push({ emp: r.cand.empId, u: r.cand, skills: r.kind === "B" ? r.skills || [] : [r.skill], tags: ["ร่างค้างอยู่ (" + (r.kind === "W" ? "ข้อเขียน " + r.skill : "ปฏิบัติ " + modelShort(r.model)) + ")"], draft: r, draftKey: k, acts: [{ t: "ทำต่อ ▶", run: () => { X.run = r; saveRun(); renderStep(); } }] }); });
     const list = rows.concat(draftRows);
     el.innerHTML = `<div class="card ex-queue"><div class="card-head"><h3>คิวสอบปฏิบัติ <span class="muted small">เปิดที่หน้างาน แล้วกดรุ่นที่พนักงานจะประกอบให้ดู</span></h3><b class="ex-qn">${list.length}</b></div>
-      ${list.length ? list.map((q, i) => `<div class="ex-qrow" data-i="${i}"><div><b>${esc(q.u.name || q.emp)}</b> <span class="muted small mono">${esc(q.emp)}</span><div class="muted small">${esc(q.u.position || "")} · ${q.skills.length ? "ทักษะ " + q.skills.map((k) => `<b title="${esc(sk(k).nameTH || sk(k).name || "")}">${esc(k)}</b>`).join(" ") : "ทุกทักษะของตำแหน่ง"} · <span class="pill ${q.draft ? "pill-warn" : ""}">${esc(q.draft ? q.tags[0] : (q.tags[0] || "รอปฏิบัติ (ข้อเขียนแล้ว)"))}</span></div></div>
+      ${list.length ? list.map((q, i) => `<div class="ex-qrow" data-i="${i}"><div><b>${esc(q.u.name || q.emp)}</b> <span class="muted small mono">${esc(q.emp)}</span><div class="muted small">${esc(q.u.position || "")} · ${q.skills.length ? "ทักษะ " + q.skills.map((k) => `<b title="${esc(skName(sk(k)))}">${esc(k)}</b>`).join(" ") : "ทุกทักษะของตำแหน่ง"} · <span class="pill ${q.draft ? "pill-warn" : ""}">${esc(q.draft ? q.tags[0] : (q.tags[0] || "รอปฏิบัติ (ข้อเขียนแล้ว)"))}</span></div></div>
         <div class="row gap-s wrap">${q.acts.map((a, j) => `<button class="btn btn-primary" data-go="${i}.${j}">${esc(a.t)}</button>`).join("")}${q.ids && q.ids.length ? `<button class="btn btn-ghost btn-s" data-x="${i}">ยกเลิกคิว</button>` : q.draft ? `<button class="btn btn-ghost btn-s" data-x="${i}">ทิ้งร่าง</button>` : ""}</div></div>`).join("")
         : `<div class="empty">ยังไม่มีคิว · คนที่สอบข้อเขียนแล้วจะเข้าคิวนี้เอง หรือกด "เพิ่มเข้าคิวสอบปฏิบัติ" ด้านล่าง</div>`}</div>`;
     $$("[data-go]", el).forEach((b) => (b.onclick = () => { const [i, j] = b.dataset.go.split(".").map(Number); list[i].acts[j].run(); }));
@@ -612,7 +614,7 @@
         <label class="btn btn-primary btn-s">นำเข้าคลังข้อสอบ (.json)<input type="file" id="exBankFile" accept=".json,application/json" hidden></label></div>
       <p class="muted small">ไฟล์ PIU_ExamBank_vN.json จะแทนที่ชีต ExamConfig, ExamBank, ExamPractical ทั้งหมด (ผลสอบเดิมไม่หาย) · แก้ข้อสอบเพิ่มเติมได้ในชีตโดยตรง</p>
       ${d && skills.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>ทักษะ</th><th>ชื่อ</th><th>A ข้อเขียน</th><th>C แก้ปัญหา</th><th>B ปฏิบัติ</th></tr></thead><tbody>
-        ${skills.map((s) => `<tr><td><b>${esc(s.key)}</b> ${s.cc ? `<i class="cc">CC</i>` : ""}</td><td>${esc(s.nameTH || s.name)}</td><td>${cnt(s.key, "A")}</td><td>${cnt(s.key, "C")}</td><td>${d.practical.filter((p) => p.skill === s.key).length}</td></tr>`).join("")}
+        ${skills.map((s) => `<tr><td><b>${esc(s.key)}</b> ${s.cc ? `<i class="cc">CC</i>` : ""}</td><td>${esc(skName(s))}</td><td>${cnt(s.key, "A")}</td><td>${cnt(s.key, "C")}</td><td>${d.practical.filter((p) => p.skill === s.key).length}</td></tr>`).join("")}
         </tbody></table></div>` : `<div class="empty">ยังไม่มีคลังข้อสอบ</div>`}
       <div id="exBankMsg" class="muted small"></div></div>`;
   }
@@ -682,7 +684,7 @@
     const d = X.data, sk = skillsOf(d.config).find((s) => s.key === r.skill) || { key: r.skill };
     const pos = positionsOf(d.config).find((p) => p.key === r.cand.position);
     const title = r.kind === "B" ? `<div class="ex-skillname"><b>ประกอบทั้งชิ้น · ${esc(modelShort(r.model))}</b></div><div class="muted small">ให้คะแนนทักษะ: ${esc((r.skills || []).join(", "))}</div>`
-      : `<div class="ex-skillname"><b>${esc(sk.key)}</b> ${esc(sk.nameTH || sk.name || "")} ${sk.cc ? `<i class="cc">CC</i>` : ""}</div>`;
+      : `<div class="ex-skillname"><b>${esc(sk.key)}</b> ${esc(skName(sk))} ${sk.cc ? `<i class="cc">CC</i>` : ""}</div>`;
     return `<div class="ex-head"><div>${title}
         <div class="muted">${esc(r.cand.empId)} · ${esc(r.cand.name)} · ${esc(pos ? pos.name : r.cand.position)} · ${esc(modelShort(r.model === "ALL" ? "" : r.model))} ${r.official ? `<span class="pill">${r.kind === "B" ? "สอบปฏิบัติ" : "สอบข้อเขียน"}</span>` : `<span class="pill pill-warn">ฝึก</span>`}</div></div>
         <div class="row gap-s">${r.official && !r.saved ? `<button class="btn btn-ghost btn-s" id="exPause">⏸ พักไว้ทำต่อ</button>` : ""}<button class="btn btn-ghost btn-s" id="exCancel">ยกเลิกการสอบ</button></div></div>${stepBar(r)}`;
@@ -712,8 +714,8 @@
     const list = part === "A" ? r.qa : r.qc, done = list.filter((x) => x.pick).length;
     return `<div class="ex-note">${part === "A" ? "ส่วน A ความรู้ตาม OWS / มาตรฐาน: ให้พนักงานอ่านและเลือกคำตอบเอง" : "ส่วน C แก้ปัญหา: เลือกวิธีที่ถูกต้องที่สุดเมื่อเจอสถานการณ์นี้"}${r.official ? "" : " · โหมดฝึก: กดดูเฉลยได้ที่หน้าสรุป"}</div>
       ${list.map((x, i) => { const q = qById(x.qid); if (!q) return ""; return `<div class="exq ${x.pick ? "answered" : ""}" data-i="${i}">
-          <div class="exq-q"><span class="exq-n">${i + 1}</span><div>${esc(q.q)} ${q.cc ? `<i class="cc">CC</i>` : ""}${q.img ? `<img src="${esc(thumb(q.img, 900))}" alt="รูปประกอบข้อ ${i + 1}" class="exq-img" loading="lazy">` : ""}</div></div>
-          <div class="exq-ch">${x.order.map((L, k) => `<button data-k="${L}" class="${x.pick === L ? "on" : ""}"><span>${THAI[k]}</span>${esc(q.ch["ABCD".indexOf(L)])}</button>`).join("")}</div></div>`; }).join("")}
+          <div class="exq-q"><span class="exq-n">${i + 1}</span><div translate="no">${esc(q.q)} ${q.cc ? `<i class="cc">CC</i>` : ""}${q.img ? `<img src="${esc(thumb(q.img, 900))}" alt="รูปประกอบข้อ ${i + 1}" class="exq-img" loading="lazy">` : ""}</div></div>
+          <div class="exq-ch" translate="no">${x.order.map((L, k) => `<button data-k="${L}" class="${x.pick === L ? "on" : ""}"><span>${THAI[k]}</span>${esc(q.ch["ABCD".indexOf(L)])}</button>`).join("")}</div></div>`; }).join("")}
       <div class="ex-foot"><span class="muted">ตอบแล้ว <b>${done}</b> / ${list.length}</span>
         <div class="row gap-s">${r.steps.indexOf(r.step) > 0 ? `<button class="btn btn-ghost" id="exBack">◀ ย้อนกลับ</button>` : ""}<button class="btn btn-primary btn-lg" id="exNext" ${done < list.length ? "disabled" : ""}>ถัดไป ▶</button></div></div>`;
   }
@@ -742,7 +744,7 @@
     return `<div class="ex-note">ส่วน B ภาคปฏิบัติ (ประกอบทั้งชิ้น): ให้พนักงานประกอบให้ดูตั้งแต่ต้นจนจบ ผู้ประเมินยืนดูแล้วกด OK / NG ตามสถานีที่เห็น (N/A = ไม่เกี่ยวกับงานนี้) · ถ่ายรูปหลักฐาน <b>1 รูปต่อสถานี</b> ที่หัวของแต่ละสถานี (ปุ่ม 📷) · กด ⏸ พักไว้ทำต่อ ได้ถ้ายังประเมินไม่ครบ · หัวข้อ <i class="cc">CC</i> ถ้า NG Level จะไม่เกิน L${settings(X.data).CC_CAP}</div>
       ${Object.keys(groups).map((st) => `<div class="card exb-group"><div class="card-head"><h3>${esc(st === "ALL" ? "ทุกสถานี / ทั่วไป" : st)}</h3>${st === "ALL" ? "" : `<div class="row gap-s st-ph" data-st="${esc(st)}">${(stPhotos(r)[st] || []).map((u, k) => `<span class="st-th"><img src="${u}" alt="รูป ${esc(st)}"><button data-delph="${k}" title="ลบรูป">✕</button></span>`).join("")}<label class="exb-cam st-cam ${(stPhotos(r)[st] || []).length ? "has-ph" : "need"}"><input type="file" accept="image/*" capture="environment" hidden><span>📷</span><b>${(stPhotos(r)[st] || []).length ? "เพิ่มรูป" : "ถ่ายรูป " + esc(st)}</b></label></div>`}</div>
         ${groups[st].map(({ x, p, i }) => `<div class="exb ${x.res ? "r-" + x.res : ""}" data-i="${i}">
-          <div class="exb-t"><b>${esc(p.item)}</b> ${p.cc ? `<i class="cc">CC</i>` : ""}<span class="exb-sk">${esc(Array.from(new Set(pidsOf(x).map((id) => (pById(id) || {}).skill).filter(Boolean))).join(" · "))}</span>${p.crit ? `<div class="muted small">เกณฑ์: ${esc(p.crit)}</div>` : ""}</div>
+          <div class="exb-t"><b translate="no">${esc(p.item)}</b> ${p.cc ? `<i class="cc">CC</i>` : ""}<span class="exb-sk">${esc(Array.from(new Set(pidsOf(x).map((id) => (pById(id) || {}).skill).filter(Boolean))).join(" · "))}</span>${p.crit ? `<div class="muted small">เกณฑ์: <span translate="no">${esc(p.crit)}</span></div>` : ""}</div>
           <div class="exb-r seg">${["OK", "NG", "NA"].map((v) => `<button data-v="${v}" class="${x.res === v ? "active" : ""}">${v === "NA" ? "N/A" : v}</button>`).join("")}</div>
           <input class="input exb-n" placeholder="หมายเหตุ (ถ้ามี)" value="${esc(x.note)}" ${x.res === "NG" ? "" : "hidden"}></div>`).join("")}</div>`).join("")}
       <div class="ex-foot"><span class="muted">ประเมินแล้ว <b>${done}</b> / ${r.prac.length} <span id="exMiss" class="ng-t"></span></span>
@@ -823,7 +825,7 @@
     const srv = {}; ((r.saved && r.saved.skills) || []).forEach((e) => (srv[e.skill] = e));
     const rows = sc.skills.map((e) => { const sv = srv[e.skill] || {}, cmb = sv.combined, k = skills.find((x) => x.key === e.skill) || {};
       const lvTxt = !r.saved ? "—" : r.saved.queued ? "รอส่ง" : cmb && !cmb.pending ? lvChip(cmb.level) : `<span class="lv lv-wait">รอข้อเขียน</span>`;
-      return `<tr><td><b>${esc(e.skill)}</b> ${esc(k.nameTH || k.name || "")} ${k.cc ? `<i class="cc">CC</i>` : ""}</td><td>${e.got} / ${e.max}</td><td><b>${n1(e.b)}</b> <span class="muted small">/ ${set.B_MAX}</span></td><td>${e.cc.length ? `<span class="ng">CC NG ${e.cc.length}</span>` : "-"}</td><td>${lvTxt}</td></tr>`; }).join("");
+      return `<tr><td><b>${esc(e.skill)}</b> ${esc(skName(k))} ${k.cc ? `<i class="cc">CC</i>` : ""}</td><td>${e.got} / ${e.max}</td><td><b>${n1(e.b)}</b> <span class="muted small">/ ${set.B_MAX}</span></td><td>${e.cc.length ? `<span class="ng">CC NG ${e.cc.length}</span>` : "-"}</td><td>${lvTxt}</td></tr>`; }).join("");
     const none = r.skills.filter((k) => !sc.skills.find((e) => e.skill === k));
     const ngB = r.prac.filter((x) => x.res === "NG").map((x) => ({ x, p: pById(x.pid) })).filter((o) => o.p);
     return `<div class="card ex-sum">
@@ -831,7 +833,7 @@
         <div class="table-wrap"><table class="tbl"><thead><tr><th>ทักษะ</th><th>ข้อที่ OK</th><th>คะแนน B</th><th>CC</th><th>Level รวม</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="muted">ยังไม่ได้ประเมินหัวข้อไหนเลย</td></tr>`}</tbody></table></div>
         ${none.length ? `<div class="muted small">ไม่มีหัวข้อที่ประเมิน (N/A ทั้งหมด) จึงไม่ให้คะแนน: ${esc(none.join(", "))}</div>` : ""}
         <div class="muted small">เกณฑ์: L1 ≥${set.L1_MIN} · L2 ≥${set.L2_MIN} และ B ≥${set.L2_B_MIN} · L3 ≥${set.L3_MIN} และ C ≥${set.L3_C_MIN} · L4 ≥${set.L4_MIN} + สอนงานผู้อื่นได้ · ผิด CC = ไม่เกิน L${set.CC_CAP} (เฉพาะทักษะนั้น)</div>
-        ${ngB.length ? `<h4>หัวข้อที่ NG</h4><ul class="ex-wrong">${ngB.map((o) => `<li>${o.p.cc ? `<i class="cc">CC</i> ` : ""}${esc(o.p.station && o.p.station !== "ALL" ? o.p.station + " · " : "")}${esc(o.p.item)}${o.x.note ? ` <span class="muted">(${esc(o.x.note)})</span>` : ""}</li>`).join("")}</ul>` : `<div class="ok-t">ไม่มีหัวข้อ NG</div>`}
+        ${ngB.length ? `<h4>หัวข้อที่ NG</h4><ul class="ex-wrong">${ngB.map((o) => `<li>${o.p.cc ? `<i class="cc">CC</i> ` : ""}${esc(o.p.station && o.p.station !== "ALL" ? o.p.station + " · " : "")}<span translate="no">${esc(o.p.item)}</span>${o.x.note ? ` <span class="muted">(${esc(o.x.note)})</span>` : ""}</li>`).join("")}</ul>` : `<div class="ok-t">ไม่มีหัวข้อ NG</div>`}
         ${r.saved ? `<div class="banner ${r.saved.queued ? "warn" : "ok"}">${r.saved.queued ? "บันทึกไว้ในเครื่องแล้ว จะส่งขึ้นระบบเมื่อต่อเน็ตได้" : "บันทึกผลสอบแล้ว · " + esc(r.saved.examId || "")}</div>` : ""}
       </div>
       <div class="ex-foot">${r.saved ? `<span></span><div class="row gap-s wrap"><button class="btn btn-ghost" id="exToMatrix">ไป Skill Matrix</button><button class="btn btn-primary btn-lg" id="exNew">สอบคนถัดไป</button></div>`
@@ -858,8 +860,8 @@
         </div>
         ${r.official ? `<div class="muted small">เกณฑ์: L1 ≥${set.L1_MIN} · L2 ≥${set.L2_MIN} และ B ≥${set.L2_B_MIN} · L3 ≥${set.L3_MIN} และ C ≥${set.L3_C_MIN} · L4 ≥${set.L4_MIN} + สอนงานผู้อื่นได้ · ผิด CC = ไม่เกิน L${set.CC_CAP}</div>` : `<div class="muted small">โหมดฝึก: ไม่นับ Level จริง (ไม่มีภาคปฏิบัติ) และไม่บันทึกผล</div>`}
         ${(s.cc || []).length ? `<div class="banner warn">ผิดหัวข้อ CC ${s.cc.length} ข้อ: Level ถูกจำกัดไม่เกิน L${set.CC_CAP}</div>` : ""}
-        ${ngB.length ? `<h4>ภาคปฏิบัติที่ NG</h4><ul class="ex-wrong">${ngB.map((o) => `<li>${o.p.cc ? `<i class="cc">CC</i> ` : ""}${esc(o.p.item)}${o.x.note ? ` <span class="muted">(${esc(o.x.note)})</span>` : ""}</li>`).join("")}</ul>` : ""}
-        ${wr.length ? `<h4>ข้อเขียนที่ตอบผิด ${wr.length} ข้อ</h4><ul class="ex-wrong">${wr.map((o) => `<li>${esc(o.q.q)}${showKey ? `<div class="ok-t">เฉลย: ${esc(o.q.ch["ABCD".indexOf(o.q.ans)])}</div>` : ""}</li>`).join("")}</ul>` : `<div class="ok-t">ข้อเขียนถูกทุกข้อ</div>`}
+        ${ngB.length ? `<h4>ภาคปฏิบัติที่ NG</h4><ul class="ex-wrong">${ngB.map((o) => `<li>${o.p.cc ? `<i class="cc">CC</i> ` : ""}<span translate="no">${esc(o.p.item)}</span>${o.x.note ? ` <span class="muted">(${esc(o.x.note)})</span>` : ""}</li>`).join("")}</ul>` : ""}
+        ${wr.length ? `<h4>ข้อเขียนที่ตอบผิด ${wr.length} ข้อ</h4><ul class="ex-wrong">${wr.map((o) => `<li><span translate="no">${esc(o.q.q)}</span>${showKey ? `<div class="ok-t">เฉลย: <span translate="no">${esc(o.q.ch["ABCD".indexOf(o.q.ans)])}</span></div>` : ""}</li>`).join("")}</ul>` : `<div class="ok-t">ข้อเขียนถูกทุกข้อ</div>`}
         ${r.saved ? `<div class="banner ${r.saved.queued ? "warn" : "ok"}">${r.saved.queued ? "บันทึกไว้ในเครื่องแล้ว จะส่งขึ้นระบบเมื่อต่อเน็ตได้" : "บันทึกผลสอบแล้ว · " + esc(r.saved.examId || "")}</div>` : ""}
       </div>
       <div class="ex-foot">${r.saved || !r.official ? `<span></span><div class="row gap-s wrap">${r.saved ? `<button class="btn btn-ghost" id="exPrint">🖨 ใบผลสอบ</button><button class="btn btn-ghost" id="exToMatrix">ไป Skill Matrix</button>` : ""}<button class="btn btn-primary btn-lg" id="exNew">${r.official ? "สอบคน / ทักษะถัดไป" : "จบการฝึก"}</button></div>`
@@ -912,8 +914,8 @@ table{width:100%;border-collapse:collapse;margin:6px 0}td,th{border:1px solid #c
 <div class="g"><div>A ข้อเขียน<b>${n1(o.a)}</b>/ ${set.A_MAX}</div><div>B ภาคปฏิบัติ<b>${n1(o.b)}</b>/ ${set.B_MAX}</div><div>C แก้ปัญหา<b>${n1(o.c)}</b>/ ${set.C_MAX}</div><div>รวม<b>${n1(o.total)}</b>/ 100</div></div>
 <div>ระดับ: <b>L${L}</b> ${esc(LV[L].t)}${o.taught ? " · สอนงานผู้อื่นได้แล้ว" + (o.trainee ? " (" + esc(o.trainee) + ")" : "") : ""}${o.ccFail ? ` · <span class="ng">ผิดหัวข้อ CC: ${esc(o.ccFail)}</span>` : ""}</div>
 <div class="muted">เกณฑ์: L1 ≥${set.L1_MIN} · L2 ≥${set.L2_MIN} และ B ≥${set.L2_B_MIN} · L3 ≥${set.L3_MIN} และ C ≥${set.L3_C_MIN} · L4 ≥${set.L4_MIN} + สอนงานผู้อื่นได้ · ผิด CC ไม่เกิน L${set.CC_CAP}</div>
-${o.prac && o.prac.length ? `<h3>ภาคปฏิบัติ (B)</h3><table><tr><th>สถานี</th><th>หัวข้อ</th><th>ผล</th><th>หมายเหตุ</th></tr>${o.prac.map((x) => `<tr><td>${esc(x.station)}</td><td>${x.cc ? `<span class="cc">CC</span> ` : ""}${esc(x.item)}</td><td class="${x.res === "NG" ? "ng" : x.res === "OK" ? "ok" : ""}">${esc(x.res === "NA" ? "N/A" : x.res)}</td><td>${esc(x.note || "")}</td></tr>`).join("")}</table>` : ""}
-${o.written && o.written.length ? `<h3>ข้อเขียน (A / C)</h3><table><tr><th>#</th><th>คำถาม</th><th>ผล</th></tr>${o.written.map((x, i) => `<tr><td>${x.part}${i + 1}</td><td>${esc(x.q)}</td><td class="${x.ok ? "ok" : "ng"}">${x.ok ? "ถูก" : "ผิด"}</td></tr>`).join("")}</table>` : ""}
+${o.prac && o.prac.length ? `<h3>ภาคปฏิบัติ (B)</h3><table><tr><th>สถานี</th><th>หัวข้อ</th><th>ผล</th><th>หมายเหตุ</th></tr>${o.prac.map((x) => `<tr><td>${esc(x.station)}</td><td>${x.cc ? `<span class="cc">CC</span> ` : ""}<span translate="no">${esc(x.item)}</span></td><td class="${x.res === "NG" ? "ng" : x.res === "OK" ? "ok" : ""}">${esc(x.res === "NA" ? "N/A" : x.res)}</td><td>${esc(x.note || "")}</td></tr>`).join("")}</table>` : ""}
+${o.written && o.written.length ? `<h3>ข้อเขียน (A / C)</h3><table><tr><th>#</th><th>คำถาม</th><th>ผล</th></tr>${o.written.map((x, i) => `<tr><td>${x.part}${i + 1}</td><td translate="no">${esc(x.q)}</td><td class="${x.ok ? "ok" : "ng"}">${x.ok ? "ถูก" : "ผิด"}</td></tr>`).join("")}</table>` : ""}
 ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
 <h3>รูปหลักฐาน</h3><div class="ph">${(o.photos || []).map((p) => `<img src="${esc(thumb(p))}">`).join("") || '<span class="muted">ไม่มีรูป</span>'}</div>
 <div class="sig"><div>ผู้ถูกประเมิน</div><div>ผู้ประเมิน</div><div>หัวหน้างาน / ผู้อนุมัติ</div></div>
@@ -925,6 +927,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
     f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
     document.body.appendChild(f);
     const doc = f.contentWindow.document; doc.open(); doc.write(html); doc.close();
+    if (window.PIU_I18N) PIU_I18N.apply(doc);
     const old = document.title; document.title = title;
     await new Promise((r) => (doc.readyState === "complete" ? r() : f.addEventListener("load", r, { once: true })));
     await Promise.race([Promise.all(Array.from(doc.images).map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })))), new Promise((r) => setTimeout(r, 4000))]);
@@ -937,7 +940,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
     const s = r.saved || scoreRun(r), sk = skillsOf(X.data.config).find((x) => x.key === r.skill) || {};
     const d = new Date(r.savedAt || Date.now());
     const written = r.qa.map((x) => ({ part: "A", q: (qById(x.qid) || {}).q, ok: x.pick === (qById(x.qid) || {}).ans })).concat(r.qc.map((x) => ({ part: "C", q: (qById(x.qid) || {}).q, ok: x.pick === (qById(x.qid) || {}).ans })));
-    printHtml(recordHtml({ examId: s.examId || "", empId: r.cand.empId, name: r.cand.name, position: r.cand.position, skill: r.skill, skillName: sk.nameTH || sk.name, cc: sk.cc, model: r.model === "ALL" ? "" : r.model,
+    printHtml(recordHtml({ examId: s.examId || "", empId: r.cand.empId, name: r.cand.name, position: r.cand.position, skill: r.skill, skillName: skName(sk), cc: sk.cc, model: r.model === "ALL" ? "" : r.model,
       date: A().API.ymd(d), time: A().API.hm(d), assessor: r.assessor, a: s.a, b: s.b, c: s.c, total: s.total, level: s.level, ccFail: (s.cc || []).join(", "), taught: r.taught, trainee: r.trainee, note: r.note,
       photos: r.photos, written, prac: r.prac.map((x) => Object.assign({ res: x.res, note: x.note }, pById(x.pid) || {})) }), "Exam_" + r.cand.empId + "_" + r.skill);
   }
@@ -949,7 +952,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
     const written = detail ? (detail.a || []).map((x) => ({ part: "A", q: (bank.find((q) => q.qid === x[0]) || { q: x[0] }).q, ok: !!x[2] }))
       .concat((detail.c || []).map((x) => ({ part: "C", q: (bank.find((q) => q.qid === x[0]) || { q: x[0] }).q, ok: !!x[2] }))) : [];
     const pr = detail ? (detail.b || []).map((x) => Object.assign({ res: x[1], note: x[2] }, prac.find((p) => p.pid === x[0]) || { item: x[0], station: "" })) : [];
-    printHtml(recordHtml(Object.assign({}, res, { name: res.name || u.name, skillName: sk.nameTH || sk.name, cc: sk.cc, written, prac: pr, trainee: detail ? detail.trainee : "" })), "Exam_" + res.empId + "_" + res.skill);
+    printHtml(recordHtml(Object.assign({}, res, { name: res.name || u.name, skillName: skName(sk), cc: sk.cc, written, prac: pr, trainee: detail ? detail.trainee : "" })), "Exam_" + res.empId + "_" + res.skill);
   }
 
   // ============================================================ DEMO backend (no Apps Script yet)

@@ -22,7 +22,7 @@
   const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; };
   const target = () => ((A() && A().CFG.OEE_TARGET) || 85) / 100;
   const cls = (e) => (e == null ? "" : e >= target() ? "ok" : e >= target() - 0.05 ? "warn" : "ng");
-  const thDate = () => { try { return new Intl.DateTimeFormat("th-TH", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()); } catch (e) { return new Date().toDateString(); } };
+  const thDate = () => { try { return new Intl.DateTimeFormat(((window.PIU_I18N && PIU_I18N.locale) || "th-TH"), { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()); } catch (e) { return new Date().toDateString(); } };
   const LSget = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
   const LSset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } };
 
@@ -419,11 +419,11 @@
   function renderTv() {
     const el = tvRoot(); if (!D.tv) return;
     const vw = Math.max(800, window.innerWidth), vh = Math.max(450, window.innerHeight);
-    const ctl = `<div class="tv-ctl"><button data-tv="reload" title="โหลดใหม่">⟳</button><button data-tv="theme" title="สลับสีพื้น">◐</button><button data-tv="full" title="เต็มจอ">⛶</button><button data-tv="close" title="ออกจากโหมด TV">✕</button></div>`;
+    const ctl = `<div class="tv-ctl"><button data-tv="reload" title="โหลดใหม่">⟳</button><button data-tv="theme" title="สลับสีพื้น">◐</button>${window.PIU_I18N ? `<button type="button" class="tv-lang" data-ui-lang="${PIU_I18N.next()}" data-ui-next title="ภาษา / Language" translate="no">${PIU_I18N.short[PIU_I18N.lang]}</button>` : ""}<button data-tv="full" title="เต็มจอ">⛶</button><button data-tv="close" title="ออกจากโหมด TV">✕</button></div>`;
     const bar = `<div class="tv-top">
         <div class="tv-brand"><span class="db-logo">PIU</span><div><b>${esc((A() && A().CFG.LINE_NAME) || "PIU Line")} · Production Board</b><small>${esc(thDate())} · กะเช้า 08:00–17:00</small></div><span class="db-live ${D.cache ? "off" : ""}">${D.cache ? "OFFLINE" : "LIVE"}</span></div>
         <div class="tv-right"><span class="tv-upd" id="tvUpd">${updText()}</span><div class="tv-clock" id="tvClock"></div>
-          <div class="tv-ctl"><button data-tv="reload" title="โหลดใหม่">⟳</button><button data-tv="theme" title="สลับสีพื้น">◐</button><button data-tv="full" title="เต็มจอ">⛶</button><button data-tv="close" title="ออกจากโหมด TV">✕</button></div></div>
+          <div class="tv-ctl"><button data-tv="reload" title="โหลดใหม่">⟳</button><button data-tv="theme" title="สลับสีพื้น">◐</button>${window.PIU_I18N ? `<button type="button" class="tv-lang" data-ui-lang="${PIU_I18N.next()}" data-ui-next title="ภาษา / Language" translate="no">${PIU_I18N.short[PIU_I18N.lang]}</button>` : ""}<button data-tv="full" title="เต็มจอ">⛶</button><button data-tv="close" title="ออกจากโหมด TV">✕</button></div></div>
       </div>`;
     if (!D.calc) {
       const auth = /เข้าสู่ระบบ|session/i.test(D.err || "");
@@ -463,7 +463,7 @@
   function showLinkDlg(url, exp, revoked) {
     let dlg = $("#tvLinkDlg");
     if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "tvLinkDlg"; dlg.className = "dlg"; document.body.appendChild(dlg); }
-    let until = ""; try { until = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" }).format(new Date(exp)); } catch (e) { /* ignore */ }
+    let until = ""; try { until = new Intl.DateTimeFormat(((window.PIU_I18N && PIU_I18N.locale) || "th-TH"), { day: "numeric", month: "short", year: "numeric" }).format(new Date(exp)); } catch (e) { /* ignore */ }
     dlg.innerHTML = `<div class="dlg-body">
       <h3 style="margin:0">📺 ลิงก์จอ TV</h3>
       <p class="muted" style="margin:0">เปิดลิงก์นี้บนเครื่องที่ต่อจอ TV ครั้งเดียว จอจะแสดง Dashboard เต็มจอ อัปเดตเองทุก 30 วินาที ไม่ต้องเข้าสู่ระบบ (ดูได้เฉพาะยอดของวันนี้ แก้ไขอะไรไม่ได้)${until ? ` · ใช้ได้ถึง ${esc(until)}` : ""}${revoked ? "<br><b>ลิงก์จอ TV เก่าทั้งหมดใช้ไม่ได้แล้ว</b>" : ""}</p>

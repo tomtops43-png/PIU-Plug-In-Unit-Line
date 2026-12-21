@@ -20,8 +20,8 @@
   const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
   const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
-  const thDate = (s, o) => { try { return new Intl.DateTimeFormat("th-TH", o || { day: "numeric", month: "short", year: "2-digit" }).format(parse(s)); } catch (e) { return s; } };
-  const dow = (s) => ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"][parse(s).getDay()];
+  const thDate = (s, o) => { try { return new Intl.DateTimeFormat(((window.PIU_I18N && PIU_I18N.locale) || "th-TH"), o || { day: "numeric", month: "short", year: "2-digit" }).format(parse(s)); } catch (e) { return s; } };
+  const dow = (s) => (window.PIU_I18N ? PIU_I18N.dow(parse(s).getDay()) : ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"][parse(s).getDay()]);
   const median = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
   const cls = (e) => { const T = (A().CFG.OEE_TARGET || 85) / 100; return e == null ? "" : e >= T ? "ok" : e >= T - 0.05 ? "warn" : "ng"; };
 
