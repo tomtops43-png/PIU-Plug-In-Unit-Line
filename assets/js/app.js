@@ -119,27 +119,55 @@
     return { st, dailyDone, fp, cls, ready: dailyDone && fp && fp.result === "OK" };
   }
 
+  // the U conveyor runs through the middle of the top and bottom rows of cards
+  function placeBelt() {
+    const f = $("#lineFlow"), cards = f.querySelectorAll(".st-node");
+    if (!cards.length || !f.offsetHeight) return;
+    const top = cards[0], bot = cards[cards.length - 1];
+    f.style.setProperty("--ut", Math.round(top.offsetTop + top.offsetHeight / 2) + "px");
+    f.style.setProperty("--ub", Math.round(f.offsetHeight - bot.offsetTop - bot.offsetHeight / 2) + "px");
+  }
+  // re-measure whenever the board changes size (window resize, view shown again, fonts loaded)
+  if (window.ResizeObserver) new ResizeObserver(() => placeBelt()).observe(document.getElementById("lineFlow"));
+  else window.addEventListener("resize", () => placeBelt());
   function renderLine() {
     let ready = 0;
-    $("#lineFlow").innerHTML = S.stations.map((s) => {
+    const k0 = (S.status && S.status.kpi) || {};
+    // U-shaped line like the Schneider layout (INDA0026 §3.3): top row runs right -> left from ST.01 (INPUT, right end),
+    // turns at the left, bottom row runs left -> right and ends at packing (OUTPUT, right end). Same on PC and phone.
+    const nodes = S.stations.map((s, i) => {
       const info = stationInfo(s.code), x = stationState(s.code);
       if (x.ready) ready++;
       const fpChip = x.fp ? `<span class="chip ${x.fp.result === "OK" ? "ok" : "ng"}">FP ${x.fp.result}</span>` : `<span class="chip">FP –</span>`;
       const dChip = `<span class="chip ${x.dailyDone ? "ok" : ""}">Daily ${x.dailyDone ? "✓" : "–"}</span>`;
       // scanning happens only once, at packing: cards show readiness, not per-station scan counts
       const ng = x.st.ng || 0;
-      return `<button class="st-node ${x.cls}" data-station="${s.code}">
+      return (pos, arr) => `<button class="st-node ${x.cls}" data-station="${s.code}" style="${pos}">${arr}
           ${x.st.andon ? `<span class="andon-tag">🚨 ANDON</span>` : ""}
+          ${i === 0 ? `<span class="io-tag">INPUT</span>` : ""}
           <div class="st-code">${s.code}</div>
           <div class="st-name">${esc(info.name)}</div>
           <div class="st-chips">${dChip}${fpChip}${ng ? `<span class="chip ng">NG ${ng}</span>` : ""}</div>
           <div class="st-hint">แตะเพื่อดู OWS · Daily · FP</div>
         </button>`;
-    }).join("");
+    });
+    nodes.push((pos, arr) => `<button class="st-node st-pack" data-go="pack" style="${pos}">${arr}
+          <span class="io-tag out">OUTPUT</span>
+          <div class="st-code">แพ็ค</div>
+          <div class="st-name">สแกนแพ็ค · Packing</div>
+          <div class="pack-count"><b>${k0.scans || 0}</b> กล่อง</div>
+          <div class="st-hint">${k0.output || 0} ชิ้น · จุดสแกนเดียว</div>
+        </button>`);
+    const half = Math.ceil(nodes.length / 2);
+    $("#lineFlow").style.setProperty("--ucols", half);
+    $("#lineFlow").innerHTML = nodes.map((f, i) => i < half
+      ? f(`grid-row:1;grid-column:${half - i}`, i < half - 1 ? `<i class="flow-arr r" aria-hidden="true">◀</i>` : "")
+      : f(`grid-row:3;grid-column:${i - half + 1}`, i > half ? `<i class="flow-arr r" aria-hidden="true">▶</i>` : "")).join("") +
+      `<div class="u-walk" style="grid-row:2;grid-column:1/-1"><span>ทางเดิน · Walkway</span></div>`;
+    placeBelt();
     const k = (S.status && S.status.kpi) || {};
     $("#kpiIn").textContent = k.scans != null ? k.scans : (k.output || 0);
     $("#kpiOut").textContent = k.output || 0;
-    $("#boardOut").textContent = `แพ็คแล้ว ${k.scans || 0} กล่อง · ${k.output || 0} ชิ้น`;
     $("#kpiNg").textContent = k.ng || 0;
     $("#kpiFpy").textContent = k.fpy == null ? "–" : k.fpy + "%";
     $("#kpiFpyBar").style.width = (k.fpy || 0) + "%";
@@ -1533,7 +1561,10 @@
       const b = e.target.closest("[data-model]"); if (!b) return;
       S.model = b.dataset.model; LS.set("piu.model", S.model); renderModels(); S.status = null; renderLine(); refreshStatus().then(renderView);
     });
-    $("#lineFlow").addEventListener("click", (e) => { const n = e.target.closest("[data-station]"); if (n) openStation(n.dataset.station); });
+    $("#lineFlow").addEventListener("click", (e) => {
+      const g = e.target.closest("[data-go]"); if (g) { if (viewOk(g.dataset.go)) setView(g.dataset.go); return; }
+      const n = e.target.closest("[data-station]"); if (n) openStation(n.dataset.station);
+    });
     $("#backBtn").onclick = closeStation;
     $("#prevSt").onclick = () => stepStation(-1);
     $("#nextSt").onclick = () => stepStation(1);
