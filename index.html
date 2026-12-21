@@ -17,8 +17,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=41">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=41">
+  <link rel="stylesheet" href="assets/css/app.css?v=42">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=42">
+  <link rel="stylesheet" href="assets/css/dashboard.css?v=42">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -196,6 +197,7 @@
     </div>
     <div class="nav-group" data-group="data">
       <button type="button" class="nav-gt" aria-expanded="true"><span class="nav-gt-txt">รายงาน & วิเคราะห์</span><small>Reports</small><svg viewBox="0 0 24 24" class="ico chev"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button data-view="dash" class="nav-dash"><svg viewBox="0 0 24 24" class="ico"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M6 13l3-3 2.5 2L16 8l2 2"/></svg><span>Dashboard / TV</span></button>
       <button data-view="history"><svg viewBox="0 0 24 24" class="ico"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7v5l3 2"/></svg><span>วิเคราะห์ / ย้อนหลัง</span></button>
       <button data-view="report"><svg viewBox="0 0 24 24" class="ico"><path d="M6 3h9l4 4v14H6z"/><path d="M9 17v-3M12 17v-6M15 17v-4"/></svg><span>รายงาน</span></button>
     </div>
@@ -449,6 +451,9 @@
     </section>
 
     <!-- ============ REPORT ============ -->
+    <!-- ============ DASHBOARD (ผู้บริหาร) + โหมด TV ============ -->
+    <section id="view-dash" class="view"><div id="dash"></div></section>
+
     <section id="view-history" class="view"><div id="hist"></div></section>
 
     <section id="view-report" class="view">
@@ -676,13 +681,14 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=41"></script>
-  <script src="assets/js/mobile.js?v=41"></script>
-  <script src="assets/js/api.js?v=41"></script>
-  <script src="assets/js/report-pdf.js?v=41"></script>
-  <script src="assets/js/app.js?v=41"></script>
-  <script src="assets/js/history.js?v=41"></script>
-  <script src="assets/js/exam.js?v=41"></script>
+  <script src="assets/js/config.js?v=42"></script>
+  <script src="assets/js/mobile.js?v=42"></script>
+  <script src="assets/js/api.js?v=42"></script>
+  <script src="assets/js/report-pdf.js?v=42"></script>
+  <script src="assets/js/app.js?v=42"></script>
+  <script src="assets/js/history.js?v=42"></script>
+  <script src="assets/js/dashboard.js?v=42"></script>
+  <script src="assets/js/exam.js?v=42"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

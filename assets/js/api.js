@@ -15,7 +15,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } },
     del(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
   };
-  const K = { url: "piu.apiUrl", token: "piu.token", queue: "piu.queue", cache: "piu.cache", demo: "piu.demoDb", session: "piu.session", demoPins: "piu.demoPins" };
+  const K = { url: "piu.apiUrl", token: "piu.token", queue: "piu.queue", cache: "piu.cache", demo: "piu.demoDb", session: "piu.session", demoPins: "piu.demoPins", tv: "piu.tvkey" }; // tv = read-only key of a TV screen link (Dashboard โหมด TV)
   // signed session from the server login: { empId, session, exp }; every write carries it
   const getSession = () => LS.get(K.session, null);
   const setSession = (x) => (x ? LS.set(K.session, x) : LS.del(K.session));
@@ -93,7 +93,7 @@
     const u = new URL(apiUrl());
     const ses = getSession();
     // reads carry the employee session too: a phone with no device token works right after login
-    Object.entries(Object.assign({ token: token(), session: ses && Date.now() < ses.exp ? ses.session : "" }, params)).forEach(([k, v]) => u.searchParams.set(k, v == null ? "" : v));
+    Object.entries(Object.assign({ token: token(), session: ses && Date.now() < ses.exp ? ses.session : "", tv: LS.get(K.tv, "") }, params)).forEach(([k, v]) => u.searchParams.set(k, v == null ? "" : v));
     const r = await fetch(u.toString(), { method: "GET", redirect: "follow" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const j = await r.json();
@@ -121,7 +121,7 @@
   const ALL4 = ["OP", "LEADER", "QC", "ADMIN"];
   const PERM_GROUPS = [
     { key: "menu", th: "เมนูที่เห็น", items: [
-      ["m_pack", "สแกนแพ็ค", ALL4], ["m_line", "ไลน์ผลิต", ALL4], ["m_plan", "แผน / ผลผลิต", ALL4], ["m_ng", "NG / ซ่อม", ALL4],
+      ["m_dash", "Dashboard / TV", ALL4], ["m_pack", "สแกนแพ็ค", ALL4], ["m_line", "ไลน์ผลิต", ALL4], ["m_plan", "แผน / ผลผลิต", ALL4], ["m_ng", "NG / ซ่อม", ALL4],
       ["m_andon", "Andon / หยุดไลน์", ALL4], ["m_history", "วิเคราะห์ / ย้อนหลัง", ALL4], ["m_report", "รายงาน", ["LEADER", "QC", "ADMIN"]],
       ["m_docs", "เอกสาร", ALL4], ["m_skill", "Skill Matrix", ALL4], ["m_exam", "ข้อสอบ", ALL4], ["m_team", "พนักงาน", ALL4]] },
     { key: "work", th: "บันทึกงานในไลน์", items: [
@@ -517,6 +517,8 @@
     skillMatrix: () => read("skillmatrix", {}, "skillmatrix"),
     examResults: (empId, skill) => read("examresults", { empId: empId || "", skill: skill || "" }, "examresults." + (empId || "") + "." + (skill || "")),
     examQueue: () => read("examqueue", {}, "examqueue"),
+    // ADMIN: key for a TV screen link (read-only, today only); revoke = every older TV link stops
+    tvKey: (revoke) => httpGet({ action: "tvkey", revoke: revoke ? "1" : "" }),
     ping: () => isDemo() ? Promise.resolve({ ok: true, demo: true }) : httpGet({ action: "ping" }),
     submit, flush, queue, ready,
     onQueue(fn) { listeners.add(fn); fn(queue().length); }

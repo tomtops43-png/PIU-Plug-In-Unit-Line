@@ -12,6 +12,7 @@
  *            Every write still needs the employee session (checkPermission_).
  *
  * GET  ?action=ping|bootstrap|login|status|report|export|trace&token=...
+ *      TV screen: ?action=status|history&tv=<key from ?action=tvkey (ADMIN session)>
  * POST {token, action:"submit", kind, clientId, createdAt, data}
  *      kind = daily | fp | trace | ng | plan | andon_open | andon_close | user | model | exam | examq | exambank
  * Skill exams: GET ?action=exam (config + question bank), skillmatrix, examresults&empId=&skill=, examqueue
@@ -55,7 +56,10 @@ function isPackSt_(st) { st = str_(st); return st === PACK_ST || st === 'ST.07';
 function doGet(e) {
   try {
     var p = (e && e.parameter) || {};
-    if (OPEN_GET[p.action] !== true) checkAccess_(p.token, p.session);
+    // TV screen link (Dashboard โหมด TV): read-only, only today's numbers, no employee login on the TV
+    var viaTv = OPEN_GET[p.action] !== true && TV_GET[p.action] === true && !tokenOk_(p.token) && !sessionOk_(p.session) && tvOk_(p.tv);
+    if (OPEN_GET[p.action] !== true && !viaTv) checkAccess_(p.token, p.session);
+    if (viaTv) p.from = p.to = p.date = now_().date; // a TV link sees today only
     switch (p.action) {
       case 'ping':      return json_({ ok: true, sheet: SpreadsheetApp.getActive().getName(), time: now_().iso });
       case 'bootstrap': return json_(bootstrap_(tokenOk_(p.token) || sessionOk_(p.session), p.session));
@@ -66,6 +70,7 @@ function doGet(e) {
       case 'trace':     return json_(trace_(p.serial));
       case 'users':     return json_(users_());
       case 'history':   return json_(history_(p.from, p.to));
+      case 'tvkey':     return json_(tvKey_(p.session, p.revoke === '1'));
       case 'exam':      return json_(examData_());
       case 'skillmatrix': return json_(skillMatrix_());
       case 'examresults': return json_(examResults_(p.empId, p.skill));
@@ -525,6 +530,25 @@ function evaluate_(m, value) {
 // Helpers
 // =============================================================
 var OPEN_GET = { ping: true, bootstrap: true, login: true };
+// reads a TV link may do (Dashboard / โหมด TV): today's status + pack scans, nothing personal is changed
+var TV_GET = { status: true, history: true };
+var TV_DAYS = 365;
+/** TV link key: tv.<generation>.<expiry>.<signature>. ADMIN makes one in Dashboard > ลิงก์จอ TV; revoke = new generation. */
+function tvGen_() { return Number(PropertiesService.getScriptProperties().getProperty('TV_GEN') || 1); }
+function tvOk_(key) {
+  var parts = String(key || '').split('.');
+  if (parts.length !== 4 || parts[0] !== 'tv') return false;
+  return Number(parts[1]) === tvGen_() && Date.now() <= Number(parts[2]) && sign_(parts.slice(0, 3).join('.')) === parts[3];
+}
+function tvKey_(session, revoke) {
+  var u = sessionOk_(session) ? findUser_(String(session).split('.')[0]) : null;
+  if (!u || u.role !== 'ADMIN') throw new Error('สร้างลิงก์จอ TV ได้เฉพาะ ADMIN');
+  var props = PropertiesService.getScriptProperties();
+  if (revoke) props.setProperty('TV_GEN', String(tvGen_() + 1)); // every older TV link stops working
+  var exp = Date.now() + TV_DAYS * 86400000;
+  var base = 'tv.' + tvGen_() + '.' + exp;
+  return { ok: true, key: base + '.' + sign_(base), exp: exp, revoked: !!revoke };
+}
 function tokenOk_(tok) {
   var want = PropertiesService.getScriptProperties().getProperty('API_TOKEN');
   return !!want && String(tok || '') === want;
@@ -550,7 +574,7 @@ var ROLES = ['OP', 'LEADER', 'QC', 'ADMIN'];
 // m_* = menus (web only). ADMIN always has every key. RolePerm sheet overrides a role; Users.Perms overrides one person.
 var ALL4 = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var PERM_DEFAULT = {
-  m_pack: ALL4, m_line: ALL4, m_plan: ALL4, m_ng: ALL4, m_andon: ALL4, m_history: ALL4, m_report: ['LEADER', 'QC', 'ADMIN'],
+  m_dash: ALL4, m_pack: ALL4, m_line: ALL4, m_plan: ALL4, m_ng: ALL4, m_andon: ALL4, m_history: ALL4, m_report: ['LEADER', 'QC', 'ADMIN'],
   m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_team: ALL4,
   trace: ALL4, daily: ALL4, andon_open: ALL4, andon_close: ALL4,
   fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'],
