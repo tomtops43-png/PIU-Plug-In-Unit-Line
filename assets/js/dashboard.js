@@ -177,90 +177,100 @@
   }
 
   // ------------------------------------------------------------ widgets (shared by the page and TV)
-  function kpiOutput(V) {
-    const diff = V.planNow != null ? V.total - V.planNow : V.tgtNow ? V.total - V.tgtNow : null;
-    const prog = V.plan ? V.total / V.plan : null;
-    return `<div class="db-kpi k-out">
-      <div class="db-kh"><span class="db-dot" style="background:var(--db-acc)"></span>ยอดผลิตวันนี้</div>
-      <div class="db-big"><b data-count="${V.total}">${n0(V.total)}</b><small>ชิ้น</small></div>
-      <div class="db-ks">${V.plan ? `แผน <b>${n0(V.plan)}</b>` : "ยังไม่ตั้งแผน"}${diff != null ? ` · เทียบเป้าถึงตอนนี้ <b class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${n0(diff)}</b>` : ""}</div>
-      ${prog != null ? `<div class="db-prog"><i style="width:${Math.min(100, prog * 100).toFixed(1)}%"></i>${V.planNow != null ? `<em style="left:${Math.min(100, V.planNow / V.plan * 100).toFixed(1)}%"></em>` : ""}</div>` : ""}
-    </div>`;
+  // ---- icons (stroke, 24 px grid)
+  const ICO = {
+    eff: '<path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15" r="1.4"/>',
+    oee: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/>',
+    spd: '<path d="M3 17l5-6 4 3 7-8"/><path d="M15 6h4v4"/>',
+    down: '<rect x="5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14.5" y="4" width="4.5" height="16" rx="1.2"/>',
+    q: '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>'
+  };
+  const ico = (k) => `<svg viewBox="0 0 24 24" class="pz-ico" aria-hidden="true">${ICO[k]}</svg>`;
+  // ---- KPI tile: icon chip + value + a small picture underneath
+  function tile(k, label, value, unit, c, foot, pic) {
+    return `<div class="pz-kpi ${c || ""}"><div class="pz-kh"><span class="pz-chip">${ico(k)}</span><span>${label}</span></div>
+      <div class="pz-kv"><b>${value}</b><small>${unit}</small></div>${pic || ""}<div class="pz-kf">${foot || ""}</div></div>`;
   }
-  function kpiEff(V) {
-    const R = V.R;
-    return `<div class="db-kpi k-eff ${cls(V.eff)}">
-      <div class="db-kh"><span class="db-dot"></span>ประสิทธิภาพ (Eff%)</div>
-      <div class="db-kring">${ring(V.eff, { tick: target() })}<div><div class="db-big"><b>${pct(V.eff)}</b><small>%</small></div>
-      <div class="db-ks">${R && R.sumTgt ? `${n0(R.sumAct)} / ${n0(R.sumTgt)} ชิ้น` : V.tgtNow ? `${n0(V.total)} / ${n0(V.tgtNow)} ชิ้น` : "ตาม CT มาตรฐาน"} · เป้า ${Math.round(target() * 100)}%</div></div></div>
-    </div>`;
-  }
-  function kpiOee(V) {
-    const O = V.O, bar = (k, v) => `<div class="db-apq"><span>${k}</span><div><i class="${cls(v)}" style="width:${v == null ? 0 : Math.min(100, v * 100).toFixed(1)}%"></i></div><b>${pct(v)}%</b></div>`;
-    return `<div class="db-kpi k-oee ${cls(O && O.oee)}">
-      <div class="db-kh"><span class="db-dot"></span>OEE</div>
-      <div class="db-big"><b>${pct(O && O.oee)}</b><small>%</small></div>
-      ${bar("A", O && O.A)}${bar("P", O && O.P)}${bar("Q", O && O.Q)}
-    </div>`;
-  }
-  function kpiSpeed(V) {
-    const vals = V.hours.filter((h) => h.done || h.isNow).map((h) => h.act);
+  const meter = (v, mark) => `<div class="pz-meter"><i style="width:${v == null ? 0 : Math.min(100, v * 100).toFixed(1)}%"></i>${mark != null ? `<em style="left:${Math.min(100, mark * 100).toFixed(1)}%"></em>` : ""}</div>`;
+  function kpis(V) {
+    const R = V.R, O = V.O, top = Object.entries(V.byCat).sort((a, b) => b[1] - a[1])[0];
+    const apq = O ? `<div class="pz-apq">${[["A", O.A], ["P", O.P], ["Q", O.Q]].map(([k, v]) => `<span class="${cls(v)}"><i>${k}</i>${pct(v)}</span>`).join("")}</div>` : `<div class="pz-apq"><span><i>A</i>–</span><span><i>P</i>–</span><span><i>Q</i>–</span></div>`;
     const ct = V.mst && V.mst.ctReal;
-    return `<div class="db-kpi k-spd">
-      <div class="db-kh"><span class="db-dot" style="background:#8b5cf6"></span>ความเร็วเฉลี่ย</div>
-      <div class="db-big"><b>${V.speed == null ? "–" : n0(V.speed)}</b><small>ชิ้น/ชม.</small></div>
-      <div class="db-ks">${ct ? `CT จริง <b>${n0(ct)}</b> วิ` : "CT จริง –"}${V.ctDom ? ` · มาตรฐาน ${n0(V.ctDom)} วิ` : ""}</div>
-      ${spark(vals)}
-    </div>`;
+    return tile("eff", "ประสิทธิภาพ (Eff%)", pct(V.eff), "%", cls(V.eff), `${R && R.sumTgt ? `${n0(R.sumAct)} / ${n0(R.sumTgt)} ชิ้น` : V.tgtNow ? `${n0(V.total)} / ${n0(V.tgtNow)} ชิ้น` : "ตาม CT มาตรฐาน"} · เป้า ${Math.round(target() * 100)}%`, meter(V.eff == null ? null : V.eff / 1.2, target() / 1.2))
+      + tile("oee", "OEE", pct(O && O.oee), "%", cls(O && O.oee), "Availability · Performance · Quality", apq)
+      + tile("spd", "ความเร็วเฉลี่ย", V.speed == null ? "–" : n0(V.speed), "ชิ้น/ชม.", "vio", `${ct ? `CT จริง ${n0(ct)} วิ` : "CT จริง –"}${V.ctDom ? ` · มาตรฐาน ${n0(V.ctDom)} วิ` : ""}`, spark(V.hours.filter((h) => h.done || h.isNow).map((h) => h.act)))
+      + tile("down", "เวลาหยุดไลน์", n0(V.downMin), "นาที", V.openA.length ? "ng alarm" : V.downMin ? "warn" : "ok", V.stops.length ? `${V.stops.length} ครั้ง${top ? " · มากสุด " + esc(top[0]) : ""}` : "ไม่มีการหยุดไลน์ ✓",
+        `<div class="pz-dots">${V.stops.slice(-12).map((x) => `<i class="${x.open ? "open" : ""}" title="${esc(x.station)} ${x.minutes}′"></i>`).join("") || "<i class='none'></i>"}</div>`)
+      + tile("q", "คุณภาพ (FPY)", V.fpy == null ? "–" : n1(V.fpy * 100), "%", V.ng ? (V.fpy >= 0.98 ? "warn" : "ng") : "ok", `NG ${n0(V.ng)} ชิ้น${(D.st && D.st.kpi && D.st.kpi.ng) ? ` · NG ในไลน์ ${n0(D.st.kpi.ng)} ครั้ง` : ""}`, meter(V.fpy));
   }
-  function kpiDown(V) {
-    const top = Object.entries(V.byCat).sort((a, b) => b[1] - a[1])[0];
-    return `<div class="db-kpi k-down ${V.openA.length ? "alarm" : V.downMin ? "warn" : "ok"}">
-      <div class="db-kh"><span class="db-dot"></span>เวลาสูญเสีย (Andon)</div>
-      <div class="db-big"><b>${n0(V.downMin)}</b><small>นาที</small></div>
-      <div class="db-ks">${V.stops.length ? `${V.stops.length} ครั้ง${top ? " · มากสุด " + esc(top[0]) : ""}` : "ไม่มีการหยุดไลน์ ✓"}${V.openA.length ? ` · <b class="down">กำลังหยุด ${V.openA.length}</b>` : ""}</div>
-    </div>`;
-  }
-  function kpiQual(V) {
-    return `<div class="db-kpi k-q ${V.ng ? (V.fpy >= 0.98 ? "warn" : "ng") : "ok"}">
-      <div class="db-kh"><span class="db-dot"></span>คุณภาพ (FPY)</div>
-      <div class="db-big"><b>${V.fpy == null ? "–" : n1(V.fpy * 100)}</b><small>%</small></div>
-      <div class="db-ks">NG <b class="${V.ng ? "down" : ""}">${n0(V.ng)}</b> ชิ้น${(D.st && D.st.kpi && D.st.kpi.ng) ? ` · NG ในไลน์ ${n0(D.st.kpi.ng)} ครั้ง` : ""}</div>
-    </div>`;
-  }
-  function forecastCard(V, tv) {
+  // ---- hero band: who we are, today's output vs plan, line state (and the clock on TV)
+  function hero(V, extra) {
+    const prog = V.plan ? V.total / V.plan : null, k = V.state.k, done = V.plan && V.total >= V.plan;
+    const diff = V.planNow != null ? V.total - V.planNow : V.tgtNow ? V.total - V.tgtNow : null;
     const fc = V.fc;
-    const prog = V.plan ? V.total / V.plan : null;
+    return `<div class="pz-hero s-${k}${done && k !== "stop" ? " done" : ""}">
+      <div class="pz-hb">
+        <div class="pz-brand"><span class="db-logo">PIU</span><div><b>${esc((A() && A().CFG.LINE_NAME) || "PIU Line")} · Production</b><small>${esc(thDate())}</small></div><span class="db-live ${D.cache ? "off" : ""}">${D.cache ? "OFFLINE" : "LIVE"}</span></div>
+        <div class="pz-state"><span class="pz-pulse"></span><div><b>${esc(V.state.t)}</b><small>${esc(V.state.s)}</small></div></div>
+      </div>
+      <div class="pz-out">
+        <div class="pz-ring">${ring(prog, { color: "#fff", cls: "hero", tick: V.planNow != null && V.plan ? V.planNow / V.plan : null })}<span>${prog == null ? "–" : Math.round(prog * 100) + "%"}</span></div>
+        <div class="pz-num"><small>ยอดผลิตวันนี้</small><b data-count="${V.total}">${n0(V.total)}</b><span>${V.plan ? `จากแผน ${n0(V.plan)} ชิ้น` : "ชิ้น · ยังไม่ตั้งแผน"}</span></div>
+      </div>
+      <div class="pz-side">
+        ${diff != null ? `<div class="pz-pill ${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "▲ +" : "▼ "}${n0(diff)} <small>เทียบเป้าถึงตอนนี้</small></div>` : ""}
+        ${done && k !== "stop" ? `<div class="pz-pill up">🎉 ครบแผนแล้ว</div>` : fc && fc.end17 != null ? `<div class="pz-pill">คาดจบกะ ~${n0(fc.end17)} <small>ชิ้น</small></div>` : ""}
+      </div>
+      ${extra || ""}
+    </div>`;
+  }
+  // ---- forecast: one track from 0 to the best case, with now / end of shift / OT / plan on it
+  function forecastCard(V) {
+    const fc = V.fc;
     let eta = "";
     if (fc && fc.eta) eta = fc.eta.done ? `<div class="db-eta ok">🎉 ครบแผนแล้ว</div>` : fc.eta.never ? `<div class="db-eta ng">ไม่ทันแผนวันนี้ · ขาดราว ${n0(fc.eta.short)} ชิ้น</div>` : `<div class="db-eta ${fc.eta.ot ? "warn" : "ok"}">ครบแผนราว <b>${hm(fc.eta.at)}</b> น.${fc.eta.ot ? " (ต้องทำ OT)" : ""}</div>`;
     else if (V.plan && V.total >= V.plan) eta = `<div class="db-eta ok">🎉 ครบแผนแล้ว</div>`;
+    const e17 = fc && fc.end17 != null ? fc.end17 : null, e20 = fc && fc.otEnd && fc.end20 != null ? fc.end20 : null;
+    const max = Math.max(V.total, V.plan || 0, e17 || 0, e20 || 0, 1) * 1.06, p = (v) => (100 * v / max).toFixed(1);
+    const track = `<div class="pz-track">
+        ${e20 != null ? `<i class="t20" style="width:${p(e20)}%"></i>` : ""}${e17 != null ? `<i class="t17" style="width:${p(e17)}%"></i>` : ""}<i class="tnow" style="width:${p(V.total)}%"></i>
+        ${V.plan ? `<em class="tplan" style="left:${p(V.plan)}%"><span>แผน ${n0(V.plan)}</span></em>` : ""}
+      </div>`;
     return `<div class="db-card db-fc">
       <div class="db-ch"><h3>คาดการณ์ (Forecast)</h3><span class="db-sub">${fc && fc.rate ? `อัตราตอนนี้ ${n0(fc.rate)} ชิ้น/ชม.` : ""}</span></div>
-      <div class="db-fc-body">
-        <div class="db-fc-ring">${ring(prog, { color: "var(--db-acc)", cls: "big" })}<div class="db-fc-mid"><b>${prog == null ? "–" : Math.round(prog * 100) + "%"}</b><small>${V.plan ? `${n0(V.total)} / ${n0(V.plan)}` : "ยังไม่ตั้งแผน"}</small></div></div>
-        <div class="db-fc-list">
-          <div><span>จบกะ ${hm(fc ? fc.endN : 1020)}</span><b>${fc && fc.end17 != null ? n0(fc.end17) : "–"}</b><small>ชิ้น</small></div>
-          ${fc && fc.otEnd ? `<div><span>ถ้าทำ OT ถึง ${hm(fc.otEnd)}</span><b>${fc.end20 != null ? n0(fc.end20) : "–"}</b><small>ชิ้น</small></div>` : ""}
-          ${fc && fc.need != null && V.plan && V.total < V.plan ? `<div><span>ต้องทำให้ได้</span><b class="${fc.rate && fc.rate >= fc.need ? "up" : "down"}">${n0(fc.need)}</b><small>ชิ้น/ชม.</small></div>` : ""}
-          ${!fc ? `<div class="db-muted">รอกล่องแรกของวันนี้ แล้วจะคาดการณ์ให้อัตโนมัติ</div>` : ""}
-        </div>
+      ${track}
+      <div class="pz-fcl">
+        <div class="now"><i></i><span>ตอนนี้</span><b>${n0(V.total)}</b></div>
+        <div class="e17"><i></i><span>จบกะ ${hm(fc ? fc.endN : 1020)}</span><b>${e17 != null ? n0(e17) : "–"}</b></div>
+        ${fc && fc.otEnd ? `<div class="e20"><i></i><span>ทำ OT ถึง ${hm(fc.otEnd)}</span><b>${e20 != null ? n0(e20) : "–"}</b></div>` : ""}
+        ${fc && fc.need != null && V.plan && V.total < V.plan ? `<div class="need"><i></i><span>ต้องทำให้ได้ (ชิ้น/ชม.)</span><b class="${fc.rate && fc.rate >= fc.need ? "up" : "down"}">${n0(fc.need)}</b></div>` : ""}
       </div>
+      ${!fc ? `<div class="db-muted">รอกล่องแรกของวันนี้ แล้วจะคาดการณ์ให้อัตโนมัติ</div>` : ""}
       ${eta}
     </div>`;
   }
-  function stationStrip(V) {
-    const app = V.app, stations = V.S.stations;
-    const byST = {}; V.openA.forEach((a) => (byST[a.station] = a));
-    const pack = app.API.PACK_ST;
-    return `<div class="db-line">${stations.map((s, i) => {
-      const a = byST[s.code], isPack = s.code === pack || i === stations.length - 1;
+  // ---- line map: the real U layout of the PIU line (INDA0026): ST.01 top right -> ST.04, bend, ST.05 -> แพ็ค bottom right
+  function lineMap(V) {
+    const st = V.S.stations, byST = {}; V.openA.forEach((a) => (byST[a.station] = a));
+    const n = st.length, top = Math.ceil(n / 2), W = 440, H = 212, x0 = 78, x1 = 376, yT = 50, yB = 160;
+    const col = (i, cnt) => (cnt > 1 ? x1 - (x1 - x0) * i / (cnt - 1) : x1);
+    const pos = st.map((s, i) => (i < top ? [col(i, top), yT] : [x0 + (x1 - x0) * (i - top) / Math.max(1, n - top - 1), yB]));
+    const flow = V.state.k === "run" ? " run" : V.state.k === "stop" ? " stop" : "";
+    const path = `M ${W - 6} ${yT} L ${x0} ${yT} C 14 ${yT}, 14 ${yB}, ${x0} ${yB} L ${W - 6} ${yB}`;
+    let s = `<path d="${path}" class="pz-belt"/><path d="${path}" class="pz-flow${flow}"/>
+      <text x="${W - 4}" y="${yT - 36 < 10 ? 10 : yT - 36}" text-anchor="end" class="pz-io">INPUT ▸</text><text x="${W - 4}" y="${yB + 46}" text-anchor="end" class="pz-io">◂ OUTPUT</text>`;
+    st.forEach((c, i) => {
+      const [x, y] = pos[i], a = byST[c.code], pack = i === n - 1;
       const k = a ? "stop" : V.state.k === "run" ? "run" : V.state.k === "idle" || V.state.k === "stop" ? "idle" : V.state.k === "brk" ? "brk" : "off";
-      return `<div class="db-st ${k}${isPack ? " pack" : ""}" title="${esc(s.name_th || s.code)}">
-        <span class="db-st-c">${esc(s.code.replace("ST.", ""))}</span>
-        <span class="db-st-n">${esc(isPack ? "แพ็ค" : (s.name_th || s.code).replace(/^สถานี\s*\d+\s*·?\s*/, "") || "สถานี")}</span>
-        <span class="db-st-s">${a ? esc(a.category || "Andon") + " " + a.minutes + "′" : isPack ? n0(V.total) + " ชิ้น" : k === "run" ? "ผลิต" : k === "idle" ? "รอ" : k === "brk" ? "พัก" : "–"}</span>
-      </div>`;
-    }).join('<i class="db-st-arrow"></i>')}</div>`;
+      const lbl = a ? (a.category || "Andon").slice(0, 14) : pack ? n0(V.total) + " ชิ้น" : k === "run" ? "ผลิต" : k === "idle" ? "รอ" : k === "brk" ? "พัก" : "–";
+      const name = pack ? "แพ็ค" : (c.name_th || "").includes("ทดสอบ") ? "ทดสอบ" : "สถานี";
+      s += `<g class="pz-node ${k}${pack ? " pack" : ""}" transform="translate(${x},${y})"><title>${esc(c.code)} ${esc(c.name_th || "")}${a ? " · " + esc(a.category) + " " + a.minutes + " นาที" : ""}</title>
+        <rect x="-36" y="-30" width="72" height="60" rx="14"/>
+        <text y="-7" text-anchor="middle" class="pz-nc">${esc(c.code.replace("ST.", ""))}</text>
+        <text y="9" text-anchor="middle" class="pz-nn">${esc(name)}</text>
+        <text y="23" text-anchor="middle" class="pz-ns">${esc(a ? lbl + " " + a.minutes + "′" : lbl)}</text></g>`;
+    });
+    return `<svg viewBox="0 0 ${W} ${H}" class="pz-map" role="img" aria-label="ผังไลน์ PIU รูปตัว U">${s}</svg>`;
   }
   function modelsCard(V) {
     const rows = V.models.filter((m) => m.pcs || m.plan);
@@ -298,10 +308,6 @@
         : `<div class="db-empty">ยังไม่มีกล่องออกวันนี้</div>`}
     </div>`;
   }
-  function banner(V) {
-    const k = V.state.k, done = V.plan && V.total >= V.plan;
-    return `<div class="db-banner ${k}${done && k !== "stop" ? " done" : ""}"><span class="db-pulse"></span><b>${esc(V.state.t)}</b><span class="db-bs">${esc(V.state.s)}</span>${done && k !== "stop" ? `<span class="db-done">🎉 ครบแผน ${n0(V.plan)} ชิ้นแล้ว</span>` : ""}</div>`;
-  }
   const legend = (V) => `<div class="db-legend">${V.models.filter((m) => m.pcs).map((m) => `<span><i style="background:${m.color}"></i>${esc(m.short)}</span>`).join("")}<span><i class="tgt"></i>เป้า (CT)</span><span><i class="proj"></i>คาดการณ์</span></div>`;
 
   // ------------------------------------------------------------ normal page
@@ -314,34 +320,32 @@
     const w = Math.max(300, Math.min(1400, (root.clientWidth || 900) - 32));
     const cw = w > 980 ? Math.round(w * 0.64) - 20 : w - 2;
     root.innerHTML = `<div class="db-wrap">
-      ${head(V)}
-      ${banner(V)}
-      <div class="db-kpis">${kpiOutput(V)}${kpiEff(V)}${kpiOee(V)}${kpiSpeed(V)}${kpiDown(V)}${kpiQual(V)}</div>
+      ${hero(V, tools())}
+      <div class="pz-kpis">${kpis(V)}</div>
       <div class="db-row r2">
         <div class="db-card db-hour"><div class="db-ch"><h3>ยอดผลิตรายชั่วโมง เทียบเป้า</h3>${legend(V)}</div>${hourChart(V, cw, w < 560 ? 250 : 300, false)}
           <div class="db-tlw"><div class="db-tlh">ไทม์ไลน์กะ <span><i class="on"></i>เวลาทำงาน <i class="stop"></i>หยุดไลน์ <i class="box"></i>กล่องที่แพ็ค</span></div>${timeline(V, cw, false)}</div></div>
-        ${forecastCard(V)}
+        <div class="pz-col">${forecastCard(V)}
+          <div class="db-card pz-mapc"><div class="db-ch"><h3>ผังไลน์ ST.01 → แพ็ค</h3><span class="db-sub">${V.openA.length ? `<b class="down">Andon ${V.openA.length} จุด</b>` : "ทุกสถานีปกติ"}</span></div>${lineMap(V)}</div></div>
       </div>
-      <div class="db-card db-linec"><div class="db-ch"><h3>สถานะไลน์ ST.01 → แพ็ค</h3><span class="db-sub">${V.openA.length ? `<b class="down">Andon ${V.openA.length} จุด</b>` : "ทุกสถานีปกติ"}</span></div>${stationStrip(V)}</div>
       <div class="db-row r3">${modelsCard(V)}${stopsCard(V)}${ngCard(V)}${feedCard(V)}</div>
     </div>`;
     countUp(root);
   }
-  function head(V) {
+  function tools() {
     const isAdmin = A() && A().S.user && A().API.normRole(A().S.user.role) === "ADMIN";
-    return `<div class="db-head">
-      <div class="db-title"><span class="db-logo">PIU</span><div><h2>Production Dashboard</h2><small>${esc((A() && A().CFG.LINE_NAME) || "PIU Line")} · ${esc(thDate())}</small></div>
-        <span class="db-live ${D.cache ? "off" : ""}">${D.cache ? "OFFLINE" : "LIVE"}</span></div>
-      <div class="db-acts">
+    return `<div class="pz-tools">
         <span class="db-upd" id="dbUpd">${updText()}</span>
-        <button class="btn btn-ghost db-b" data-d="reload" title="โหลดใหม่"><svg viewBox="0 0 24 24" class="ico"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
-        ${isAdmin ? `<button class="btn btn-ghost db-b" data-d="link" title="ลิงก์จอ TV"><svg viewBox="0 0 24 24" class="ico"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span>ลิงก์จอ TV</span></button>` : ""}
-        <button class="btn btn-primary db-b" data-d="tv"><svg viewBox="0 0 24 24" class="ico"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>โหมด TV</span></button>
-      </div>
-    </div>`;
+        <button class="db-b pz-tb" data-d="reload" title="โหลดใหม่" aria-label="โหลดใหม่"><svg viewBox="0 0 24 24" class="ico"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+        ${isAdmin ? `<button class="db-b pz-tb" data-d="link" title="ลิงก์จอ TV"><svg viewBox="0 0 24 24" class="ico"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span>ลิงก์จอ TV</span></button>` : ""}
+        <button class="db-b pz-tb main" data-d="tv"><svg viewBox="0 0 24 24" class="ico"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>โหมด TV</span></button>
+      </div>`;
+  }
+  function head() {
+    return `<div class="db-head"><div class="db-title"><span class="db-logo">PIU</span><div><h2>Production Dashboard</h2><small>${esc((A() && A().CFG.LINE_NAME) || "PIU Line")} · ${esc(thDate())}</small></div></div>${tools()}</div>`;
   }
   function skeleton() {
-    return `<div class="db-wrap">${head()}<div class="db-kpis">${"<div class='db-kpi db-skel'></div>".repeat(6)}</div><div class="db-row r2"><div class="db-card db-skel tall"></div><div class="db-card db-skel tall"></div></div></div>`;
+    return `<div class="db-wrap">${head()}<div class="pz-kpis">${"<div class='pz-kpi db-skel'></div>".repeat(5)}</div><div class="db-row r2"><div class="db-card db-skel tall"></div><div class="db-card db-skel tall"></div></div></div>`;
   }
   function updText() {
     if (D.loading) return "กำลังอัปเดต…";
@@ -415,6 +419,7 @@
   function renderTv() {
     const el = tvRoot(); if (!D.tv) return;
     const vw = Math.max(800, window.innerWidth), vh = Math.max(450, window.innerHeight);
+    const ctl = `<div class="tv-ctl"><button data-tv="reload" title="โหลดใหม่">⟳</button><button data-tv="theme" title="สลับสีพื้น">◐</button><button data-tv="full" title="เต็มจอ">⛶</button><button data-tv="close" title="ออกจากโหมด TV">✕</button></div>`;
     const bar = `<div class="tv-top">
         <div class="tv-brand"><span class="db-logo">PIU</span><div><b>${esc((A() && A().CFG.LINE_NAME) || "PIU Line")} · Production Board</b><small>${esc(thDate())} · กะเช้า 08:00–17:00</small></div><span class="db-live ${D.cache ? "off" : ""}">${D.cache ? "OFFLINE" : "LIVE"}</span></div>
         <div class="tv-right"><span class="tv-upd" id="tvUpd">${updText()}</span><div class="tv-clock" id="tvClock"></div>
@@ -426,29 +431,14 @@
       tvClock(); return;
     }
     const V = snap();
-    const chartW = Math.round(vw * 0.66), chartH = Math.round(vh * 0.3);
-    const prog = V.plan ? V.total / V.plan : null;
-    const diff = V.planNow != null ? V.total - V.planNow : V.tgtNow ? V.total - V.tgtNow : null;
+    const chartW = Math.round(vw * 0.62), chartH = Math.round(vh * 0.3);
     el.classList.toggle("alarm", V.state.k === "stop");
     el.innerHTML = `<div class="tv-grid">
-      ${bar}
-      ${banner(V)}
-      <div class="tv-hero">
-        <div class="tv-hero-ring">${ring(prog, { color: "var(--db-acc)", cls: "big", tick: V.planNow != null && V.plan ? V.planNow / V.plan : null })}
-          <div class="tv-hero-mid"><small>ยอดผลิตวันนี้</small><b data-count="${V.total}">${n0(V.total)}</b><span>${V.plan ? `/ ${n0(V.plan)} ชิ้น` : "ชิ้น · ยังไม่ตั้งแผน"}</span></div></div>
-        <div class="tv-hero-sub">${diff != null ? `<span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "▲ +" : "▼ "}${n0(diff)}</span> เทียบเป้าถึงตอนนี้` : ""}${prog != null ? ` · <b>${Math.round(prog * 100)}%</b> ของแผน` : ""}</div>
-      </div>
-      <div class="tv-kpis">
-        ${tile("ประสิทธิภาพ", pct(V.eff), "%", cls(V.eff), `เป้า ${Math.round(target() * 100)}%`)}
-        ${tile("OEE", pct(V.O && V.O.oee), "%", cls(V.O && V.O.oee), V.O ? `A ${pct(V.O.A)} · P ${pct(V.O.P)} · Q ${pct(V.O.Q)}` : "–")}
-        ${tile("ความเร็ว", V.speed == null ? "–" : n0(V.speed), "ชิ้น/ชม.", "", V.mst && V.mst.ctReal ? `CT จริง ${n0(V.mst.ctReal)} วิ` : V.ctDom ? `CT มาตรฐาน ${n0(V.ctDom)} วิ` : "")}
-        ${tile("คาดการณ์จบกะ", V.fc && V.fc.end17 != null ? n0(V.fc.end17) : "–", "ชิ้น", V.fc && V.plan && V.fc.end17 != null ? (V.fc.end17 >= V.plan ? "ok" : "warn") : "", V.fc && V.fc.eta ? (V.fc.eta.done ? "ครบแผนแล้ว 🎉" : V.fc.eta.never ? `ไม่ทันแผน ขาด ~${n0(V.fc.eta.short)}` : `ครบแผน ~${hm(V.fc.eta.at)} น.`) : V.fc && V.fc.rate ? `อัตรา ${n0(V.fc.rate)} ชิ้น/ชม.` : "")}
-        ${tile("หยุดไลน์", n0(V.downMin), "นาที", V.openA.length ? "ng alarm" : V.downMin ? "warn" : "ok", V.stops.length ? `${V.stops.length} ครั้ง` : "ไม่มีการหยุด ✓")}
-        ${tile("คุณภาพ FPY", V.fpy == null ? "–" : n1(V.fpy * 100), "%", V.ng ? (V.fpy >= 0.98 ? "warn" : "ng") : "ok", `NG ${n0(V.ng)} ชิ้น`)}
-      </div>
+      ${hero(V, `<div class="tv-clockw"><div class="tv-clock" id="tvClock"></div><span class="tv-upd" id="tvUpd">${updText()}</span></div>`)}
+      ${ctl}
+      <div class="pz-kpis">${kpis(V)}</div>
       <div class="tv-chart"><div class="db-ch"><h3>ยอดผลิตรายชั่วโมง เทียบเป้า</h3>${legend(V)}</div><div class="tv-chart-svg"></div><div class="tv-tl"></div></div>
-      <div class="tv-side">${modelsCard(V)}${V.stops.length ? stopsCard(V, 3) : feedCard(V, 5)}</div>
-      <div class="tv-line">${stationStrip(V)}</div>
+      <div class="tv-side"><div class="db-card pz-mapc"><div class="db-ch"><h3>ผังไลน์ ST.01 → แพ็ค</h3><span class="db-sub">${V.openA.length ? `<b class="down">Andon ${V.openA.length} จุด</b>` : "ทุกสถานีปกติ"}</span></div>${lineMap(V)}</div>${modelsCard(V)}</div>
     </div>`;
     // the chart is drawn at the real size of its box, so its text stays readable from across the room
     const box = $(".tv-chart-svg", el), tl = $(".tv-tl", el);
@@ -456,11 +446,8 @@
     tl.innerHTML = timeline(V, cw, true);
     const ch = Math.max(160, box.clientHeight || chartH);
     box.innerHTML = hourChart(V, cw, ch, true);
-    // second side card only when it has room to be read
-    const sc = el.querySelectorAll(".tv-side .db-card")[1]; if (sc && sc.clientHeight < 150) sc.hidden = true;
     tvClock(); countUp(el);
   }
-  const tile = (k, v, u, c, s) => `<div class="tv-tile ${c || ""}"><small>${k}</small><b>${v}<em>${u}</em></b><span>${s || ""}</span></div>`;
 
   // ------------------------------------------------------------ TV link (ADMIN)
   async function makeLink(revoke) {
