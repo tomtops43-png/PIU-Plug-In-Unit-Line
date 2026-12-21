@@ -1143,8 +1143,26 @@
     S.status = S.status || {}; S.status.andon = (S.status.andon || []).concat({ id: d.id, station: d.station, category: d.category, detail: d.detail, date: API.ymd(), start: API.hm(), by: d.name });
     renderLine();
   }
+  const ANDON_FIX = [
+    [/วัสดุ|ชิ้นส่วน/, ["เติมวัสดุแล้ว", "รับชิ้นส่วนจากสโตร์แล้ว", "ใช้ชิ้นส่วนสำรอง"]],
+    [/เครื่องมือ|เครื่องจักร/, ["เปลี่ยนเครื่องมือใหม่", "ช่างซ่อมเสร็จแล้ว", "ปรับตั้งค่าใหม่"]],
+    [/คุณภาพ/, ["คัดแยกงาน NG แล้ว", "Rework เรียบร้อย", "QC ตรวจผ่านแล้ว"]],
+    [/ทดสอบ/, ["รีสตาร์ทตู้ทดสอบ", "ตรวจสาย / หัวต่อทดสอบแล้ว", "ช่างแก้ไขแล้ว"]],
+    [/หัวหน้า|ช่าง/, ["หัวหน้ามาแก้ไขแล้ว", "ช่างมาแก้ไขแล้ว"]],
+    [/ปลอดภัย/, ["แก้ไขจุดเสี่ยงแล้ว", "จป. ตรวจแล้ว"]]
+  ];
+  function andonFixes(cat) {
+    const hit = ANDON_FIX.find(([re]) => re.test(cat || ""));
+    return (hit ? hit[1] : []).concat(["แก้ไขเรียบร้อย กลับมาผลิตปกติ"]);
+  }
   async function closeAndon(code, a) {
-    const note = prompt(`ปิด Andon ${code} (${a.category})\nแก้ไขอย่างไร?`, "");
+    const mins = minutesSince(a.date, a.start);
+    const note = await PIU_DLG.ask({
+      title: `ปิด Andon ${code}`, tone: "ng", icon: "🚨",
+      meta: [["สถานี", `${code} · ${stationInfo(code).name || ""}`], ["สาเหตุ", a.category], ["เรียกเมื่อ", `${a.start || "-"} · ${fmtMin(mins)}`], ["รายละเอียด", a.detail || ""], ["ผู้เรียก", a.by || ""]],
+      input: { label: "แก้ไขอย่างไร?", placeholder: "พิมพ์วิธีแก้ หรือแตะปุ่มด้านบน", chips: andonFixes(a.category), multiline: true },
+      ok: "✓ ยืนยันปิด Andon", okTone: "ok", cancel: "ยกเลิก"
+    });
     if (note === null) return;
     try {
       const r = await API.submit("andon_close", { id: a.id, station: code, detail: note, empId: S.user.empId, name: S.user.name });
@@ -1715,7 +1733,10 @@
         if (navigator.share) { await navigator.share({ title: "เชื่อมต่อ PIU Line", text: "เปิดลิงก์นี้ 1 ครั้งเพื่อเชื่อมต่อเครื่องกับระบบ PIU Line", url: link }); return; }
       } catch (e) { if (e && e.name === "AbortError") return; }
       try { await navigator.clipboard.writeText(link); toast("คัดลอกลิงก์แล้ว ส่งไปที่เครื่องใหม่ได้เลย", "ok"); }
-      catch (e) { prompt("คัดลอกลิงก์นี้ไปเปิดที่เครื่องใหม่", link); }
+      catch (e) {
+        PIU_DLG.ask({ title: "ลิงก์ตั้งค่าเครื่องใหม่", icon: "📲", msg: "คัดลอกลิงก์นี้ไปเปิดที่เครื่องใหม่ 1 ครั้ง", input: { value: link, readonly: true },
+          ok: "ปิด", cancel: false, extra: { label: "📋 คัดลอก", onClick: (inp) => { inp.select(); try { document.execCommand("copy"); toast("คัดลอกลิงก์แล้ว", "ok"); } catch (x) { /* user copies by hand */ } } } });
+      }
     };
     $("#gateFirst").onclick = () => openUserDlg(null);
     window.addEventListener("online", () => { renderNet(); API.flush().then(refreshStatus); });
