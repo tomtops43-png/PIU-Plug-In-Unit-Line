@@ -43,7 +43,11 @@ var SHEETS = {
   SkillReq:     ['Timestamp', 'Scope', 'Key', 'Skills', 'By', 'ClientId']
 };
 
-var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07'];
+var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07', 'ST.08'];
+// ST.08 = Packing (2026-12-21, as in Schneider INDA0026: ST8 Packing). Pack scans are saved at ST.08.
+// Pack scans made before that were saved at ST.07 (no per-station scan since 15-Dec), so both still count as output.
+var PACK_ST = 'ST.08';
+function isPackSt_(st) { st = str_(st); return st === PACK_ST || st === 'ST.07'; }
 
 // =============================================================
 // HTTP entry points
@@ -121,7 +125,8 @@ function bootstrap_(authed, session) {
   // role permissions are not secret (they only decide which menus show); the server checks every write again
   var me = null;
   if (authed && session && sessionOk_(session)) me = findUser_(String(session).split('.')[0]);
-  return { ok: true, master: master, docs: docs, rolePerms: rolePermMap_(), me: me, authed: !!authed, serverTime: now_().iso };
+  return { ok: true, master: master, docs: docs, rolePerms: rolePermMap_(), me: me, authed: !!authed, serverTime: now_().iso,
+           stations: STATIONS, packStation: PACK_ST };
 }
 
 // ---------- login with PIN + signed session ----------
@@ -233,16 +238,16 @@ function status_(model, date, full) {
     if (item.date === today) { downtimeMin += item.minutes; downtimeList.push(item); }
   });
 
-  // hourly output at the last station + plan
-  var first = STATIONS[0], last = STATIONS[STATIONS.length - 1];
+  // hourly output from pack scans (ST.08, older ones at ST.07) + plan
+  var first = STATIONS[0];
   var hourly = {};
   var input = {}, ngSerials = {}, ngCount = 0, ngList = [], outPcs = 0, ngPcs = 0, scans = 0;
   tr.forEach(function (r) {
     var s = str_(r.Serial);
     if (str_(r.Station) === first) input[s] = 1;
     // every pack scan is one box of Qty pieces (the barcode is the same for every box of a model)
-    if (str_(r.Station) === last && str_(r.Result) === 'OK') { var q = qtyOf_(r.Qty); outPcs += q; scans++; var h = fmtTime_(r.Time).slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
-    if (str_(r.Station) === last && str_(r.Result) === 'NG') ngPcs += qtyOf_(r.Qty);
+    if (isPackSt_(r.Station) && str_(r.Result) === 'OK') { var q = qtyOf_(r.Qty); outPcs += q; scans++; var h = fmtTime_(r.Time).slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
+    if (isPackSt_(r.Station) && str_(r.Result) === 'NG') ngPcs += qtyOf_(r.Qty);
     if (str_(r.Result) === 'NG') { ngSerials[s] = 1; ngCount++; ngList.push({ time: fmtTime_(r.Time), serial: s, station: str_(r.Station), remark: str_(r.Remark), name: str_(r.Name) }); }
   });
   var repairs = {};
@@ -277,7 +282,6 @@ function history_(from, to) {
   from = /^\d{4}-\d{2}-\d{2}$/.test(String(from || '')) ? String(from) : today;
   to = /^\d{4}-\d{2}-\d{2}$/.test(String(to || '')) ? String(to) : from;
   if (to < from) { var t = from; from = to; to = t; }
-  var last = STATIONS[STATIONS.length - 1];
   var inRange = function (d) { return d >= from && d <= to; };
   var secs = function (r) {
     var ts = r.Timestamp;
@@ -288,7 +292,7 @@ function history_(from, to) {
   var scans = [];
   rows_('Traceability').forEach(function (r) {
     var d = fmtDate_(r.Date);
-    if (!inRange(d) || str_(r.Station) !== last) return;
+    if (!inRange(d) || !isPackSt_(r.Station)) return;
     var tm = secs(r);
     if (tm.slice(0, 5) !== fmtTime_(r.Time)) tm = fmtTime_(r.Time) + ':00'; // Timestamp from another day/zone: trust Time
     scans.push([d, tm, str_(r.Model), str_(r.Result), qtyOf_(r.Qty), str_(r.Remark), str_(r.Name), str_(r.Serial)]);

@@ -24,7 +24,8 @@ window.PIU_CONFIG = {
     { code: "ST.04", name_th: "สถานี 4", name_en: "Station 4" },
     { code: "ST.05", name_th: "สถานี 5", name_en: "Station 5" },
     { code: "ST.06", name_th: "สถานี 6", name_en: "Station 6" },
-    { code: "ST.07", name_th: "สถานี 7 · ทดสอบ", name_en: "Station 7 · Test" }
+    { code: "ST.07", name_th: "สถานี 7 · ทดสอบ", name_en: "Station 7 · Test" },
+    { code: "ST.08", name_th: "สถานี 8 · แพ็ค", name_en: "Station 8 · Packing" } // จุดสแกนแพ็ค (สแกนจุดเดียวของไลน์)
   ],
 
   // กะทำงาน: start/end = เวลาเริ่ม/จบกะ, breaks = ช่วงพัก (ไม่นับเป็นเวลาผลิตใน OEE)

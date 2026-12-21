@@ -17,8 +17,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=39">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=39">
+  <link rel="stylesheet" href="assets/css/app.css?v=40">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=40">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -30,7 +30,7 @@
       <div class="sp-sub">Plug-In Unit Assembly</div>
       <div class="sp-line">
         <div class="sp-belt"></div>
-        <div class="sp-sts"><i>01</i><i>02</i><i>03</i><i>04</i><i>05</i><i>06</i><i>07</i></div>
+        <div class="sp-sts"><i>01</i><i>02</i><i>03</i><i>04</i><i>05</i><i>06</i><i>07</i><i>08</i></div>
         <div class="sp-box"></div>
       </div>
       <div class="sp-msg">กำลังเตรียมไลน์ผลิต<span class="sp-dots"><i>.</i><i>.</i><i>.</i></span></div>
@@ -107,12 +107,12 @@
         <h2>สายการประกอบ PIU</h2>
         <p>OWS · Daily Check · First Piece · Traceability · Andon</p>
       </div>
-      <!-- mini line ST.01 → ST.07 -->
+      <!-- mini line ST.01 → ST.08 (Packing) -->
       <div class="gh-line">
         <div class="gh-track"><span class="gh-unit"></span><span class="gh-unit u2"></span></div>
-        <ol><li>ST.01</li><li>ST.02</li><li>ST.03</li><li>ST.04</li><li>ST.05</li><li>ST.06</li><li>ST.07</li></ol>
+        <ol><li>ST.01</li><li>ST.02</li><li>ST.03</li><li>ST.04</li><li>ST.05</li><li>ST.06</li><li>ST.07</li><li>ST.08</li></ol>
       </div>
-      <div class="gh-chips"><span>2 รุ่น</span><span>7 สถานี</span><span>OWS TH / EN</span><span>Offline ได้</span></div>
+      <div class="gh-chips"><span>2 รุ่น</span><span>8 สถานี (รวมแพ็ค)</span><span>OWS TH / EN</span><span>Offline ได้</span></div>
     </section>
 
     <!-- right: login -->
@@ -226,7 +226,7 @@
         <div class="kpi"><div class="kpi-label">ผลิตเสร็จ <span class="en">Output</span></div><div class="kpi-val ok" id="kpiOut">0</div><div class="kpi-foot">ชิ้น (จากสแกนแพ็ค)</div></div>
         <div class="kpi"><div class="kpi-label">งานเสีย <span class="en">NG</span></div><div class="kpi-val ng" id="kpiNg">0</div><div class="kpi-foot">ทุกสถานี</div></div>
         <div class="kpi"><div class="kpi-label">FPY</div><div class="kpi-val" id="kpiFpy">–</div><div class="kpi-bar"><span id="kpiFpyBar"></span></div></div>
-        <div class="kpi"><div class="kpi-label">ความพร้อมไลน์ <span class="en">Readiness</span></div><div class="kpi-val" id="kpiReady">0/7</div><div class="kpi-foot">Daily + First Piece ครบ</div></div>
+        <div class="kpi"><div class="kpi-label">ความพร้อมไลน์ <span class="en">Readiness</span></div><div class="kpi-val" id="kpiReady">0/8</div><div class="kpi-foot">Daily + First Piece ครบ</div></div>
         <div class="kpi kpi-oee"><div class="kpi-label">OEE <span class="en">สด · Live</span></div><div class="kpi-val" id="kpiOee">–</div><div class="kpi-foot mono" id="kpiOeeFoot">-</div></div>
       </div>
 
@@ -272,6 +272,7 @@
             <div class="muted mono" id="stModel">-</div>
           </div>
         </div>
+        <button class="btn btn-primary" id="goPackBtn" hidden><svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>ไปหน้าสแกนแพ็ค</button>
         <button class="btn btn-andon" id="andonBtn"><svg viewBox="0 0 24 24" class="ico"><path d="M6 18V11a6 6 0 1 1 12 0v7"/><path d="M4 18h16"/></svg><span id="andonBtnText">เรียก Andon</span></button>
         <div class="station-nav">
           <button class="icon-btn" id="prevSt" title="สถานีก่อนหน้า"><svg viewBox="0 0 24 24" class="ico"><path d="M15 6l-6 6 6 6"/></svg></button>
@@ -675,13 +676,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=39"></script>
-  <script src="assets/js/mobile.js?v=39"></script>
-  <script src="assets/js/api.js?v=39"></script>
-  <script src="assets/js/report-pdf.js?v=39"></script>
-  <script src="assets/js/app.js?v=39"></script>
-  <script src="assets/js/history.js?v=39"></script>
-  <script src="assets/js/exam.js?v=39"></script>
+  <script src="assets/js/config.js?v=40"></script>
+  <script src="assets/js/mobile.js?v=40"></script>
+  <script src="assets/js/api.js?v=40"></script>
+  <script src="assets/js/report-pdf.js?v=40"></script>
+  <script src="assets/js/app.js?v=40"></script>
+  <script src="assets/js/history.js?v=40"></script>
+  <script src="assets/js/exam.js?v=40"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

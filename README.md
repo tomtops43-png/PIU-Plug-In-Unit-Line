@@ -1,6 +1,6 @@
 # PIU-Plug-In-Unit-Line
 
-เว็บสำหรับไลน์ประกอบ PIU (Plug-In Unit) ใช้บนแท็บเล็ตที่สถานี ST.01–ST.07
+เว็บสำหรับไลน์ประกอบ PIU (Plug-In Unit) ใช้บนมือถือ / แท็บเล็ต ที่สถานี ST.01–ST.08 (ST.08 = แพ็ค จุดสแกนเดียวของไลน์)
 Line web for the PIU (Plug-In Unit) assembly line — GitHub Pages + Google Apps Script.
 
 **Phase 1**
