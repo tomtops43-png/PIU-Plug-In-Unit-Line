@@ -264,7 +264,8 @@
       const k = a ? "stop" : V.state.k === "run" ? "run" : V.state.k === "idle" || V.state.k === "stop" ? "idle" : V.state.k === "brk" ? "brk" : "off";
       const lbl = a ? (a.category || "Andon").slice(0, 14) : pack ? n0(V.total) + " ชิ้น" : k === "run" ? "ผลิต" : k === "idle" ? "รอ" : k === "brk" ? "พัก" : "–";
       const name = pack ? "แพ็ค" : (c.name_th || "").includes("ทดสอบ") ? "ทดสอบ" : "สถานี";
-      s += `<g class="pz-node ${k}${pack ? " pack" : ""}" transform="translate(${x},${y})"><title>${esc(c.code)} ${esc(c.name_th || "")}${a ? " · " + esc(a.category) + " " + a.minutes + " นาที" : ""}</title>
+      const late = a && a.minutes >= (Number(V.app.CFG.ANDON_LATE_MIN) || 10);
+      s += `<g class="pz-node ${k}${late ? " late" : ""}${pack ? " pack" : ""}" transform="translate(${x},${y})"><title>${esc(c.code)} ${esc(c.name_th || "")}${a ? " · " + esc(a.category) + " " + a.minutes + " นาที" : ""}</title>
         <rect x="-36" y="-30" width="72" height="60" rx="14"/>
         <text y="-7" text-anchor="middle" class="pz-nc">${esc(c.code.replace("ST.", ""))}</text>
         <text y="9" text-anchor="middle" class="pz-nn">${esc(name)}</text>

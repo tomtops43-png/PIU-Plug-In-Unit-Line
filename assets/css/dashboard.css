@@ -415,3 +415,9 @@ html.tv-on, html.tv-on body { overflow: hidden !important; }
 .tv .tv-side .db-mrow { padding: calc(var(--u) * .3) 0; gap: calc(var(--u) * .3) calc(var(--u) * .8); }
 .tv .tv-side .db-ms { display: none; }
 .tv-ctl .tv-lang { font-size: max(15px, calc(var(--u) * 1.05)); font-weight: 800; }
+
+/* Andon open longer than CFG.ANDON_LATE_MIN: dark red + blink */
+.pz-node.stop.late { --c: #7f1d1d; animation: pzLate 1s steps(2, jump-none) infinite; }
+.pz-node.stop.late rect { fill: #7f1d1d; stroke: #450a0a; }
+.pz-node.stop.late text { fill: #fff !important; }
+@keyframes pzLate { 0% { opacity: 1; } 100% { opacity: .5; } }
