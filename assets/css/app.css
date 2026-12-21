@@ -685,24 +685,41 @@ body.gated { overflow: hidden; }
 .scan-gap:not(.busy) #scanGapText::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); margin-right: 8px; box-shadow: 0 0 0 0 var(--ok); animation: ping 1.6s infinite; vertical-align: 1px; }
 @keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
 
-.scan-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
-.scan-overlay.show { opacity: 1; }
-.scan-overlay::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 45%, var(--c-soft, rgba(22,163,74,.22)), rgba(255,255,255,.55) 70%); backdrop-filter: blur(3px); }
-.scan-overlay.ok { --c: var(--ok); --c-soft: rgba(22, 163, 74, .28); }
-.scan-overlay.ng { --c: var(--ng); --c-soft: rgba(225, 29, 72, .28); }
-.scan-overlay.warn, .scan-overlay.wait { --c: var(--warn); --c-soft: rgba(217, 119, 6, .26); }
-.scan-overlay.dup { --c: #7c3aed; --c-soft: rgba(124, 58, 237, .24); }
-.so-card { position: relative; text-align: center; padding: 34px 48px 30px; border-radius: 28px; background: var(--panel-solid); border: 3px solid var(--c); box-shadow: 0 30px 80px -20px color-mix(in srgb, var(--c) 55%, transparent); min-width: min(560px, 88vw); transform: scale(.85); transition: transform .35s cubic-bezier(.2, 1.5, .4, 1); }
-.scan-overlay.show .so-card { transform: scale(1); }
-.so-ring { width: 128px; height: 128px; margin: -98px auto 12px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #fff; font: 800 70px/1 var(--font); box-shadow: 0 0 0 10px var(--panel-solid), 0 0 0 0 var(--c); }
-.scan-overlay.show .so-ring { animation: ripple 1s ease-out; }
-.scan-overlay.show .so-ring span { animation: pop .45s cubic-bezier(.2, 1.8, .4, 1); }
-@keyframes ripple { 0% { box-shadow: 0 0 0 10px var(--panel-solid), 0 0 0 10px color-mix(in srgb, var(--c) 70%, transparent); } 100% { box-shadow: 0 0 0 10px var(--panel-solid), 0 0 0 60px transparent; } }
-@keyframes pop { 0% { transform: scale(0) rotate(-30deg); } 100% { transform: none; } }
-.so-title { font-size: clamp(26px, 4.4vw, 46px); font-weight: 800; color: var(--c); letter-spacing: .02em; word-break: break-all; }
-.so-sub { font-size: 20px; font-weight: 700; margin-top: 6px; }
-.so-extra { margin-top: 12px; display: inline-block; padding: 6px 16px; border-radius: 99px; background: color-mix(in srgb, var(--c) 12%, transparent); color: var(--c); font-weight: 700; }
-:root:not([data-theme="light"]) .scan-overlay::before { background: radial-gradient(circle at 50% 45%, var(--c-soft), rgba(7, 13, 26, .7) 70%); }
+/* scan result: full-screen colour flash, readable from across the packing table (no sound on the packing PC) */
+.scan-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility 0s .22s; overflow: hidden; color: #fff; --bg: #16a34a; --bg2: #0f7a37; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+.scan-overlay.show { opacity: 1; visibility: visible; transition: opacity .12s ease; }
+.scan-overlay::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 42%, var(--bg) 0%, var(--bg2) 100%); }
+.scan-overlay.ok { --bg: #16a34a; --bg2: #0b6b31; }
+.scan-overlay.ng { --bg: #dc2626; --bg2: #8f1414; }
+.scan-overlay.warn, .scan-overlay.wait, .scan-overlay.dup { --bg: #facc15; --bg2: #e09a06; color: #1f1300; }
+.scan-overlay.sticky { pointer-events: auto; cursor: pointer; }
+.so-body { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: clamp(4px, 1.2vh, 12px); max-width: 100%; min-width: 0; }
+.so-icon { width: clamp(120px, 30vmin, 280px); height: clamp(120px, 30vmin, 280px); flex: none; }
+.so-icon .c { fill: none; stroke: currentColor; stroke-width: 7; stroke-dasharray: 302; stroke-dashoffset: 302; opacity: .95; }
+.so-icon .m { fill: none; stroke: currentColor; stroke-width: 10; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 120; stroke-dashoffset: 120; }
+.so-icon .dot { fill: currentColor; opacity: 0; }
+.scan-overlay.show .so-icon .c { animation: soDraw .4s ease-out forwards; }
+.scan-overlay.show .so-icon .m { animation: soDraw .32s .28s cubic-bezier(.6, 0, .3, 1) forwards; }
+.scan-overlay.show .so-icon .m2 { animation-delay: .42s; }
+.scan-overlay.show .so-icon .dot { animation: soFade .15s .55s forwards; }
+.scan-overlay.show .so-icon { animation: soPop .5s cubic-bezier(.2, 1.6, .4, 1); }
+.scan-overlay.show.ng .so-icon, .scan-overlay.show.dup .so-icon, .scan-overlay.show.warn .so-icon, .scan-overlay.show.wait .so-icon { animation: soPop .4s cubic-bezier(.2, 1.6, .4, 1), soShake .5s .45s ease-in-out; }
+.so-big { font-size: clamp(56px, 14vmin, 150px); font-weight: 800; line-height: 1.3; font-variant-numeric: tabular-nums; text-shadow: 0 4px 24px rgba(0, 0, 0, .18); overflow-wrap: anywhere; }
+.so-big small { font-size: .45em; font-weight: 700; opacity: .9; }
+.so-title { font-size: clamp(22px, 5vmin, 52px); font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.so-sub { font-size: clamp(17px, 3.2vmin, 30px); font-weight: 600; opacity: .95; overflow-wrap: anywhere; }
+.so-extra { margin-top: 6px; padding: 8px 20px; border-radius: 99px; background: rgba(0, 0, 0, .18); font-size: clamp(16px, 2.8vmin, 26px); font-weight: 700; overflow-wrap: anywhere; }
+.so-close { margin-top: 10px; padding: 10px 22px; min-height: 44px; border-radius: 99px; border: 2px solid currentColor; font-size: clamp(16px, 2.4vmin, 22px); font-weight: 700; opacity: .9; animation: pulse 1.4s infinite; }
+.so-bar { position: absolute; left: 0; bottom: 0; height: 8px; width: 100%; background: currentColor; opacity: .45; transform-origin: left; }
+.scan-overlay.show .so-bar { animation: soBar var(--dur, 1.2s) linear forwards; }
+.so-conf { position: absolute; top: -20px; width: 12px; height: 18px; border-radius: 2px; animation: soConf var(--t, 2.2s) var(--d, 0s) cubic-bezier(.3, .6, .5, 1) forwards; }
+@keyframes soDraw { to { stroke-dashoffset: 0; } }
+@keyframes soFade { to { opacity: 1; } }
+@keyframes soPop { 0% { transform: scale(.3); } 100% { transform: none; } }
+@keyframes soShake { 15%, 55% { transform: translateX(-14px) rotate(-3deg); } 35%, 75% { transform: translateX(14px) rotate(3deg); } }
+@keyframes soBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes soConf { to { transform: translate(var(--x, 0), 110vh) rotate(var(--r, 720deg)); } }
+@media (prefers-reduced-motion: reduce) { .scan-overlay.show .so-icon, .scan-overlay.show .so-icon .c, .scan-overlay.show .so-icon .m, .so-conf { animation-duration: .01s !important; animation-delay: 0s !important; } }
 
 /* ==========================================================
    OEE panel
