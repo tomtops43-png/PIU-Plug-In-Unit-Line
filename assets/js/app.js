@@ -115,7 +115,7 @@
     if (st.andon) cls = "s-ng s-andon";
     else if (st.ng > 0 || (fp && fp.result === "NG")) cls = "s-ng";
     else if (dailyDone && fp && fp.result === "OK") cls = "s-ok";
-    else if (dailyDone || fp || st.ok) cls = "s-warn";
+    else if (dailyDone || fp) cls = "s-warn";
     return { st, dailyDone, fp, cls, ready: dailyDone && fp && fp.result === "OK" };
   }
 
@@ -126,19 +126,20 @@
       if (x.ready) ready++;
       const fpChip = x.fp ? `<span class="chip ${x.fp.result === "OK" ? "ok" : "ng"}">FP ${x.fp.result}</span>` : `<span class="chip">FP –</span>`;
       const dChip = `<span class="chip ${x.dailyDone ? "ok" : ""}">Daily ${x.dailyDone ? "✓" : "–"}</span>`;
-      const last = x.st.last ? `${esc(x.st.last.time)} · ${esc(x.st.last.serial)}` : "ยังไม่มีงานผ่าน";
+      // scanning happens only once, at packing: cards show readiness, not per-station scan counts
+      const ng = x.st.ng || 0;
       return `<button class="st-node ${x.cls}" data-station="${s.code}">
           ${x.st.andon ? `<span class="andon-tag">🚨 ANDON</span>` : ""}
           <div class="st-code">${s.code}</div>
           <div class="st-name">${esc(info.name)}</div>
-          <div class="st-chips">${dChip}${fpChip}</div>
-          <div class="st-counts"><span class="c-ok">✓ ${x.st.ok || 0}</span><span class="c-ng">✕ ${x.st.ng || 0}</span></div>
-          <div class="st-last">${last}</div>
+          <div class="st-chips">${dChip}${fpChip}${ng ? `<span class="chip ng">NG ${ng}</span>` : ""}</div>
+          <div class="st-hint">แตะเพื่อดู OWS · Daily · FP</div>
         </button>`;
     }).join("");
     const k = (S.status && S.status.kpi) || {};
     $("#kpiIn").textContent = k.scans != null ? k.scans : (k.output || 0);
     $("#kpiOut").textContent = k.output || 0;
+    $("#boardOut").textContent = `แพ็คแล้ว ${k.scans || 0} กล่อง · ${k.output || 0} ชิ้น`;
     $("#kpiNg").textContent = k.ng || 0;
     $("#kpiFpy").textContent = k.fpy == null ? "–" : k.fpy + "%";
     $("#kpiFpyBar").style.width = (k.fpy || 0) + "%";
@@ -165,7 +166,7 @@
       `<li><span class="t">${esc(r.time)}</span>
         <div><div class="s">${esc(r.serial)}</div><div class="sub">${esc(r.station)} · ${esc(r.name || "")}${r.remark ? " · " + esc(r.remark) : ""}</div></div>
         <span class="badge ${r.queued ? "q" : r.result === "NG" ? "ng" : "ok"}">${r.queued ? "รอส่ง" : esc(r.result)}</span></li>`).join("")
-      : `<li class="empty">วันนี้ยังไม่มีงานผ่านไลน์</li>`;
+      : `<li class="empty">วันนี้ยังไม่มีการสแกนแพ็ค</li>`;
   }
 
   // scans waiting in the offline queue are not on the server yet: add them so counts keep moving

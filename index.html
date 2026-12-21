@@ -17,8 +17,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=37">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=37">
+  <link rel="stylesheet" href="assets/css/app.css?v=38">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=38">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -234,8 +234,9 @@
         <div class="board-title">
           <span class="flow-label">INPUT</span>
           <span class="board-model" id="boardModel">-</span>
-          <span class="flow-label">OUTPUT</span>
+          <span class="flow-out"><span class="flow-label">OUTPUT</span><span class="board-out" id="boardOut">แพ็คแล้ว 0 กล่อง</span></span>
         </div>
+        <div class="board-note">สแกนจุดเดียวที่แพ็ค (สแกนแพ็ค) · แต่ละสถานีไม่ต้องสแกน</div>
         <div class="line-flow" id="lineFlow"></div>
         <div class="legend">
           <span><i class="lg lg-ok"></i>พร้อมผลิต</span>
@@ -675,13 +676,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=37"></script>
-  <script src="assets/js/mobile.js?v=37"></script>
-  <script src="assets/js/api.js?v=37"></script>
-  <script src="assets/js/report-pdf.js?v=37"></script>
-  <script src="assets/js/app.js?v=37"></script>
-  <script src="assets/js/history.js?v=37"></script>
-  <script src="assets/js/exam.js?v=37"></script>
+  <script src="assets/js/config.js?v=38"></script>
+  <script src="assets/js/mobile.js?v=38"></script>
+  <script src="assets/js/api.js?v=38"></script>
+  <script src="assets/js/report-pdf.js?v=38"></script>
+  <script src="assets/js/app.js?v=38"></script>
+  <script src="assets/js/history.js?v=38"></script>
+  <script src="assets/js/exam.js?v=38"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
