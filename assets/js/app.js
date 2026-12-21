@@ -451,14 +451,45 @@
     } finally { btn.disabled = false; }
   }
 
-  // ---------- scan result splash (full screen, never blocks the next scan) ----------
-  function flash(kind, title, sub, extra) {
+  // ---------- scan result splash: full-screen colour (green OK / yellow warning / red error), never blocks the next scan ----------
+  // o = { big, title, sub, extra, sticky, ms, confetti } · sticky = stays until tapped / Esc / the next scan
+  const SO_ICON = {
+    ok: `<path class="m" d="M30 52 L45 67 L72 37"/>`,
+    ng: `<path class="m" d="M34 34 L66 66"/><path class="m m2" d="M66 34 L34 66"/>`,
+    warn: `<path class="m" d="M50 26 L50 56"/><circle class="dot" cx="50" cy="72" r="6"/>`,
+  };
+  function flash(kind, o) {
     const f = $("#scanOverlay");
-    const icon = { ok: "✓", ng: "✕", warn: "!", wait: "⏳", dup: "⟲" }[kind] || "✓";
-    f.className = "scan-overlay show " + kind;
-    f.innerHTML = `<div class="so-card"><div class="so-ring"><span>${icon}</span></div><div class="so-title mono">${esc(title)}</div>${sub ? `<div class="so-sub">${esc(sub)}</div>` : ""}${extra ? `<div class="so-extra">${esc(extra)}</div>` : ""}</div>`;
-    clearTimeout(flash._t); flash._t = setTimeout(() => (f.className = "scan-overlay " + kind), kind === "ok" ? 1100 : 2000);
+    const ic = SO_ICON[kind] || SO_ICON.warn;
+    const ms = o.ms || (kind === "ok" ? 1200 : 2200);
+    f.className = "scan-overlay " + kind; void f.offsetWidth; // restart the animations on back-to-back scans
+    f.className = "scan-overlay show " + kind + (o.sticky ? " sticky" : "");
+    f.style.setProperty("--dur", ms + "ms");
+    f.innerHTML = `<div class="so-body"><svg class="so-icon" viewBox="0 0 100 100" aria-hidden="true"><circle class="c" cx="50" cy="50" r="46" transform="rotate(-90 50 50)"/>${ic}</svg>`
+      + (o.big ? `<div class="so-big">${o.big}</div>` : "")
+      + (o.title ? `<div class="so-title">${esc(o.title)}</div>` : "")
+      + (o.sub ? `<div class="so-sub">${esc(o.sub)}</div>` : "")
+      + (o.extra ? `<div class="so-extra">${esc(o.extra)}</div>` : "")
+      + (o.sticky ? `<div class="so-close">แตะที่ไหนก็ได้เพื่อปิด · ยิงกล่องถัดไปได้เลย</div>` : "")
+      + `</div>` + (o.sticky ? "" : `<div class="so-bar"></div>`);
+    if (o.confetti) {
+      const cols = ["#fde047", "#ffffff", "#38bdf8", "#f472b6", "#a3e635", "#fb923c"];
+      for (let i = 0; i < 70; i++) {
+        const c = document.createElement("i"); c.className = "so-conf";
+        c.style.cssText = `left:${Math.random() * 100}%;background:${cols[i % cols.length]};--x:${(Math.random() * 40 - 20).toFixed(0)}vw;--r:${(Math.random() * 1080 - 540).toFixed(0)}deg;--t:${(1.6 + Math.random() * 1.4).toFixed(2)}s;--d:${(Math.random() * .5).toFixed(2)}s`;
+        f.appendChild(c);
+      }
+    }
+    clearTimeout(flash._t);
+    if (!o.sticky) flash._t = setTimeout(hideFlash, ms);
   }
+  function hideFlash() { const f = $("#scanOverlay"); clearTimeout(flash._t); f.classList.remove("show", "sticky"); }
+  // a red (sticky) result closes on any tap / Esc; preventDefault keeps the scanner focus in the scan box
+  document.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest || !e.target.closest("#scanOverlay.sticky")) return;
+    e.preventDefault(); hideFlash(); if (S.view === "pack") $("#pkInput").focus();
+  });
+  document.addEventListener("keydown", (e) => { const f = $("#scanOverlay"); if (e.key === "Escape" && f && f.classList.contains("sticky")) hideFlash(); });
   const SC = Object.assign({ GAP_SEC: 10, MIN_LEN: 6, BLOCK_REPEAT: true }, CFG.SCAN || {});
 
   // ======================= main menu =======================
@@ -827,9 +858,9 @@
     $("#pkInput").value = "";
     if (!serial) return;
     if (!requireUser()) return;
-    if (serial.length < SC.MIN_LEN) { flash("warn", serial, `โค้ดสั้นเกินไป (${serial.length} ตัว) · ยิงบาร์โค้ดใหญ่ของกล่อง`); beep(false); return; }
+    if (serial.length < SC.MIN_LEN) { flash("warn", { title: "โค้ดสั้นเกินไป · ไม่นับ", sub: `${serial} (${serial.length} ตัว)`, extra: "ยิงบาร์โค้ดใหญ่ของกล่อง" }); beep(false); return; }
     const left = packGapLeft();
-    if (left > 0) { flash("wait", "รออีก " + Math.ceil(left / 1000) + " วินาที", `กันเบิ้ล ${SC.GAP_SEC} วินาที · ไม่บันทึก ${serial}`); beep(false); return; }
+    if (left > 0) { flash("wait", { big: `รอ ${Math.ceil(left / 1000)} <small>วินาที</small>`, title: "ยิงเร็วเกินไป · ไม่นับ", sub: `กันเบิ้ล ${SC.GAP_SEC} วินาที` }); beep(false); return; }
     const remark = PK.res === "NG" ? ($("#pkDefect").value || "").trim() : "";
     if (PK.res === "NG" && !remark) { toast("เลือกอาการ NG ก่อน", "warn"); return; }
     // one barcode per model: the scan picks the model by itself (Master sheet, column Barcode)
@@ -837,13 +868,13 @@
     const hit = known.find((m) => m.barcodes.includes(serial));
     if (known.length && !hit) {
       const admin = API.can(S.user, "model");
-      flash("ng", serial, "ไม่รู้จักบาร์โค้ดนี้ · ไม่บันทึก", admin ? "กดปุ่มใต้ช่องสแกน เพื่อผูกกับรุ่น" : "ให้ ADMIN เข้าสู่ระบบแล้วยิงอีกครั้ง เพื่อผูกบาร์โค้ดกับรุ่น");
+      flash("ng", { title: "ไม่รู้จักบาร์โค้ดนี้ · ไม่นับ", sub: serial, extra: admin ? "กดปุ่มใต้ช่องสแกน เพื่อผูกกับรุ่น" : "เรียก ADMIN มาผูกบาร์โค้ดกับรุ่น", sticky: !admin, ms: 2500 });
       beep(false); if (admin) showPackReg(serial); return;
     }
     hidePackReg();
     let switched = "";
     if (hit && hit.code !== S.model) { S.model = hit.code; LS.set("piu.model", S.model); renderModels(); switched = "เปลี่ยนเป็นรุ่น " + (hit.short || hit.code) + " · "; }
-    if (SC.BLOCK_REPEAT && PK.res === "OK" && LS.get(packPassedKey(), {})[serial]) { flash("dup", "ซ้ำ! " + serial, "สแกนไปแล้ว · ไม่นับยอดซ้ำ"); beep(false); return; }
+    if (SC.BLOCK_REPEAT && PK.res === "OK" && LS.get(packPassedKey(), {})[serial]) { flash("dup", { big: "ซ้ำ!", title: "กล่องนี้สแกนไปแล้ว · ไม่นับยอด", sub: serial }); beep(false); return; }
     const qty = packQty();
     LS.set("piu.scanLast.PACK", Date.now()); renderPackGap();
     const data = { serial, model: S.model, station: lastSt(), result: PK.res, remark, qty, mode: "PACK", empId: S.user.empId, name: S.user.name, shift: S.shift };
@@ -857,22 +888,24 @@
     const p = S.status && S.status.plan;
     const extra = `ยอดวันนี้ ${actual}${p ? " / " + p.target : ""} ชิ้น`;
     const wasRes = PK.res;
-    if (wasRes === "OK") { flash("ok", mName + "  +" + qty, `${switched}แพ็คเสร็จ ${qty} ชิ้น`, extra); beep(true); }
-    else { flash("ng", "NG", remark, extra); beep(false); PK.res = "OK"; renderPackRes(); }
+    const boxNo = LS.get(packLogKey(), []).filter((r) => r.result === "OK").length;
+    const hitPlan = !!(p && p.target && actual >= p.target && actual - qty < p.target);
+    if (wasRes === "OK") { flash("ok", { big: `กล่องที่ ${boxNo}`, title: `${switched}${mName} · +${qty} ชิ้น`, extra: hitPlan ? `🎉 ครบแผนวันนี้แล้ว ${actual} / ${p.target} ชิ้น` : extra, confetti: hitPlan, ms: hitPlan ? 3000 : 1200 }); beep(true); }
+    else { flash("ng", { big: "NG", title: `บันทึกงานเสีย · ${mName}`, sub: remark, extra }); beep(false); PK.res = "OK"; renderPackRes(); }
     renderPack(true);
     $("#pkInput").focus();
     sending.then(async (res) => {
       const log = LS.get(packLogKey(), []); const me = log.find((r) => r.serial === serial && r.time === logRow.time && r.queued);
       if (me && res.sent) { me.queued = false; LS.set(packLogKey(), log); }
       if (SC.BLOCK_REPEAT && wasRes === "OK" && !res.duplicate) { const m = LS.get(packPassedKey(), {}); m[serial] = API.ymd() + " " + API.hm(); const k = Object.keys(m); if (k.length > 5000) delete m[k[0]]; LS.set(packPassedKey(), m); }
-      if (res.duplicate) { flash("dup", "ซ้ำ! ไม่นับยอด", (res.warnings || [])[0] || "สแกนไปแล้ว"); beep(false); }
+      if (res.duplicate) { flash("dup", { big: "ซ้ำ!", title: "ไม่นับยอด", sub: (res.warnings || [])[0] || "สแกนไปแล้ว" }); beep(false); }
       else if (!res.sent) toast("เน็ตหลุด: เก็บยอดไว้ในเครื่องแล้ว จะส่งให้เองเมื่อเน็ตกลับมา", "warn");
       await refreshStatus(); renderPack();
     }).catch(async (e) => {
       // the server refused it (not a network drop): take the count back off and say why
       const log = LS.get(packLogKey(), []).filter((r) => !(r.serial === serial && r.time === logRow.time && r.queued)); LS.set(packLogKey(), log);
       LS.set("piu.scanLast.PACK", 0); renderPackGap();
-      flash("ng", "บันทึกไม่สำเร็จ · ยอดไม่นับ", e.message); beep(false);
+      flash("ng", { title: "บันทึกไม่สำเร็จ · ยอดไม่นับ", sub: e.message, extra: "ยิงกล่องนี้ใหม่อีกครั้ง", sticky: true }); beep(false);
       await refreshStatus(); renderPack();
     });
     return;
