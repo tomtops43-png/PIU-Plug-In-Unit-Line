@@ -190,6 +190,11 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
 .board-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .board-model { font: 700 14px var(--mono); color: var(--accent); letter-spacing: 0.06em; }
 .flow-label { font: 700 11px var(--mono); letter-spacing: 0.25em; color: var(--muted); }
+.board-title { gap: 10px; }
+.board-title > * { min-width: 0; }
+.flow-out { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.board-out { font-size: 13px; font-weight: 700; color: var(--ok); white-space: nowrap; }
+.board-note { font-size: 12px; color: var(--muted); margin: -2px 0 10px; }
 .line-flow { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 14px; padding: 26px 0 30px; }
 .line-flow::before { /* conveyor */
   content: ""; position: absolute; left: -6px; right: -6px; top: 50%; height: 18px; transform: translateY(-50%);
@@ -218,15 +223,12 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
 .st-node.s-ng::before { background: var(--ng); box-shadow: 0 0 12px var(--ng); animation: blink 1s infinite; }
 .st-code { font: 700 22px var(--mono); letter-spacing: 0.02em; }
 .st-name { font-size: 13px; font-weight: 600; line-height: 1.3; min-height: 34px; }
-.st-counts { display: flex; gap: 10px; font: 700 15px var(--mono); margin-top: auto; }
-.st-counts .c-ok { color: var(--ok); }
-.st-counts .c-ng { color: var(--ng); }
 .st-chips { display: flex; gap: 5px; flex-wrap: wrap; }
 .chip { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
 .chip.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .chip.ng { color: var(--ng); background: var(--ng-soft); border-color: transparent; }
 .chip.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
-.st-last { font: 500 11px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-hint { font-size: 11px; color: var(--muted); margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .lg { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 .lg-ok { background: var(--ok); } .lg-warn { background: var(--warn); } .lg-ng { background: var(--ng); } .lg-idle { background: var(--idle); }
