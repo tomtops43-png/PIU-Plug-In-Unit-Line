@@ -584,8 +584,8 @@
     $$("[data-go]", el).forEach((b) => (b.onclick = () => { const [i, j] = b.dataset.go.split(".").map(Number); list[i].acts[j].run(); }));
     $$("[data-x]", el).forEach((b) => (b.onclick = async () => {
       const q = list[Number(b.dataset.x)];
-      if (q.draft) { if (!confirm("ทิ้งร่างที่ทำค้างไว้?")) return; const d2 = drafts(); delete d2[q.draftKey]; API.LS.set(DRAFT_KEY, d2); renderQueue(); return; }
-      if (!confirm("ยกเลิกคิวนี้?")) return;
+      if (q.draft) { if (!(await PIU_DLG.confirm("งานปฏิบัติที่ทำค้างไว้จะถูกลบ", { title: "ทิ้งร่างที่ทำค้างไว้?", ok: "ทิ้งร่าง", okTone: "danger" }))) return; const d2 = drafts(); delete d2[q.draftKey]; API.LS.set(DRAFT_KEY, d2); renderQueue(); return; }
+      if (!(await PIU_DLG.confirm("", { title: "ยกเลิกคิวนี้?", ok: "ยกเลิกคิว", cancel: "ไม่ใช่", okTone: "danger" }))) return;
       try { for (const id of q.ids) await API.submit("examq", { empId: S.user.empId, name: S.user.name, action: "cancel", queueId: id }); X.queue = null; renderQueue(); } catch (e) { A().toast(e.message, "ng"); }
     }));
   }
@@ -624,7 +624,7 @@
       try {
         const j = JSON.parse(await file.text());
         if (!Array.isArray(j.bank) || !Array.isArray(j.config)) throw new Error("ไฟล์ไม่ใช่คลังข้อสอบ PIU");
-        if (!confirm(`นำเข้าคลังข้อสอบ ${j.version || ""}: ข้อเขียน ${j.bank.length} ข้อ, ปฏิบัติ ${(j.practical || []).length} หัวข้อ แทนที่ของเดิมทั้งหมด?`)) return;
+        if (!(await PIU_DLG.confirm(`ข้อเขียน ${j.bank.length} ข้อ, ปฏิบัติ ${(j.practical || []).length} หัวข้อ\nจะแทนที่คลังข้อสอบเดิมทั้งหมด`, { title: `นำเข้าคลังข้อสอบ ${j.version || ""}`, icon: "📥", ok: "นำเข้า" }))) return;
         $("#exBankMsg").textContent = "กำลังนำเข้า…" + (j.images ? " (มีรูปประกอบ " + Object.keys(j.images).length + " รูป)" : "");
         const r = await API.submit("exambank", { empId: S.user.empId, name: S.user.name, version: j.version || "", config: j.config, bank: j.bank, practical: j.practical || [], images: j.images || {} });
         if (r.queued) { toast("ออฟไลน์: จะนำเข้าเมื่อต่อเน็ตได้", "warn"); return; }
@@ -700,7 +700,7 @@
     else if (r.step === "P") root.innerHTML = head(r) + photoHtml(r);
     else root.innerHTML = head(r) + summaryHtml(r);
     const ps = $("#exPause"); if (ps) ps.onclick = () => { saveRun(); pauseRun(); A().toast("พักไว้แล้ว: กลับมาทำต่อได้ที่ \"คิวสอบปฏิบัติ\"", "ok"); renderSetup(); };
-    $("#exCancel").onclick = () => { if (r.saved || confirm("ยกเลิกการสอบนี้? คำตอบที่ทำไว้จะหายทั้งหมด")) { clearRun(); renderSetup(); } };
+    $("#exCancel").onclick = async () => { if (r.saved || await PIU_DLG.confirm("คำตอบที่ทำไว้จะหายทั้งหมด", { title: "ยกเลิกการสอบนี้?", ok: "ยกเลิกการสอบ", cancel: "ทำต่อ", okTone: "danger" })) { clearRun(); renderSetup(); } };
     if (r.step === "A" || r.step === "C") bindWritten(r, r.step);
     else if (r.step === "B") bindPractical(r);
     else if (r.step === "P") bindPhoto(r);
