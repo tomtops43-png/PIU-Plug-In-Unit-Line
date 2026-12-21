@@ -60,7 +60,7 @@
   // ---------------- bottom tab bar + menu sheet ----------------
   const PRIMARY = ["pack", "line", "plan", "andon"];
   // new main menu: add its button to a .nav-group in #mainNav (index.html) and a short label here
-  const SHORT = { pack: "สแกนแพ็ค", line: "ไลน์ผลิต", plan: "แผนผลิต", ng: "NG / ซ่อม", andon: "Andon", history: "วิเคราะห์", report: "รายงาน", docs: "เอกสาร", skill: "Skill Matrix", exam: "ข้อสอบ", team: "พนักงาน" };
+  const SHORT = { pack: "สแกนแพ็ค", line: "ไลน์ผลิต", plan: "แผนผลิต", ng: "NG / ซ่อม", andon: "Andon", dash: "Dashboard", history: "วิเคราะห์", report: "รายงาน", docs: "เอกสาร", skill: "Skill Matrix", exam: "ข้อสอบ", team: "พนักงาน" };
   const MENU_ICO = '<svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';
 
   // menus the user has no permission for are hidden in #mainNav, so they are left out here too

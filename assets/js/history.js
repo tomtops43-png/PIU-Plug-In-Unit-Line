@@ -41,15 +41,15 @@
     H.loading = false; render();
   }
 
-  function compute() {
+  function compute() { H.calc = H.data ? build(H.data, H.model === "ALL" ? null : H.model) : null; }
+  // the whole range calculation; also used by the Dashboard / TV page (dashboard.js) through PIU_HIST.build
+  function build(d, pick) {
     const { S, CFG, API, shiftWindows, oeeCalc, modelObj } = A();
-    const d = H.data; if (!d) { H.calc = null; return; }
     const today = API.ymd(), now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
     const models = S.models.map((m, i) => ({ code: m.code, short: m.short || m.code, color: COLORS[i % COLORS.length], ct: m.ct || (CFG.IDEAL_CT_SEC || {})[m.code] || 0 }));
     const known = {}; models.forEach((m) => (known[m.code] = m));
     // a model scanned that is no longer in Master still counts
     d.scans.forEach((r) => { if (!known[r[2]]) { const m = { code: r[2], short: r[2], color: COLORS[models.length % COLORS.length], ct: (CFG.IDEAL_CT_SEC || {})[r[2]] || 0 }; models.push(m); known[r[2]] = m; } });
-    const pick = H.model === "ALL" ? null : H.model;
     const scans = d.scans.map((r) => ({ date: r[0], time: r[1], model: r[2], result: r[3], qty: Math.max(1, Number(r[4]) || 1), remark: r[5], name: r[6], serial: r[7] }))
       .filter((s) => !pick || s.model === pick).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const byDay = {}; scans.forEach((s) => (byDay[s.date] = byDay[s.date] || []).push(s));
@@ -129,7 +129,7 @@
     // longer projection from the average working day
     const perDay = work.length ? agg.total / work.length : null;
     const best = work.slice().sort((a, b) => b.total - a.total)[0] || null;
-    H.calc = { models, mstat, days, work, agg, changes, byCat, downMin, down: downAll, prof, fc, perDay, best, scans, plans, single: d.from === d.to };
+    return { models, mstat, days, work, agg, changes, byCat, downMin, down: downAll, prof, fc, perDay, best, scans, plans, single: d.from === d.to };
   }
   function invert(win) { // gaps between working windows (breaks), used to take breaks out of changeover time
     const out = []; for (let i = 1; i < win.length; i++) out.push([win[i - 1][1], win[i][0]]); return out;
@@ -440,5 +440,5 @@
     clearInterval(H.timer);
     H.timer = setInterval(() => { const { S, API } = A(); if (S.view !== "history") { clearInterval(H.timer); return; } if (H.data && H.data.to >= API.ymd() && H.data.from <= API.ymd() && !H.loading && document.activeElement && document.activeElement.id !== "hQ") load(true); }, 60000);
   }
-  window.PIU_HIST = { show, state: H };
+  window.PIU_HIST = { show, state: H, build };
 })();

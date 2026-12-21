@@ -599,6 +599,7 @@
     else if (S.view === "docs") renderDocs();
     else if (S.view === "team") loadTeam();
     else if (S.view === "history" && window.PIU_HIST) window.PIU_HIST.show();
+    else if (S.view === "dash" && window.PIU_DASH) window.PIU_DASH.show();
     else if ((S.view === "skill" || S.view === "exam") && window.PIU_EXAM) window.PIU_EXAM.show(S.view);
   }
 
