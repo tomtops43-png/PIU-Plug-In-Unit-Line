@@ -36,6 +36,17 @@
   ["piu.demo", K.demo, K.demoPins].forEach((k) => LS.del(k));
   if (/[?&]demo=1\b/.test(location.search)) { try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* ignore */ } }
   const demoOn = () => false;
+  // ST.08 = Packing (2026-12-21). Pack scans made before were saved at ST.07, so both count as output.
+  // Pack scans go to ST.08 only once the Apps Script knows it (bootstrap.packStation), else ST.07 like before.
+  const PACK_ST = "ST.08";
+  const isPackSt = (st) => st === PACK_ST || st === "ST.07";
+  let serverPackSt = LS.get("piu.packSt", "ST.07");
+  const packSt = () => (isDemo() ? PACK_ST : serverPackSt);
+  function setServerInfo(b) {
+    if (!b || b.fromCache) return;
+    serverPackSt = b.packStation && Array.isArray(b.stations) && b.stations.includes(b.packStation) ? b.packStation : "ST.07";
+    LS.set("piu.packSt", serverPackSt);
+  }
   const isDemo = () => !apiUrl() && demoOn();
   const needSetup = () => !apiUrl() && !demoOn();
   // one-tap setup link made on a connected device: <site>#connect=<base64 {u, t}>. The part after # never reaches any server.
@@ -193,11 +204,11 @@
       return { ok: true, rows: this.db().trace.filter((r) => r.serial === s) };
     },
     history(from, to) {
-      const db = this.db(), last = CFG.STATIONS[CFG.STATIONS.length - 1].code;
+      const db = this.db();
       if (to < from) [from, to] = [to, from];
       const inR = (d) => d >= from && d <= to;
       const sec = (r) => { const d = r.ts ? new Date(r.ts) : null; const t = d && !isNaN(d) ? String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + ":" + String(d.getSeconds()).padStart(2, "0") : ""; return t && t.slice(0, 5) === r.time ? t : r.time + ":00"; };
-      const scans = db.trace.filter((r) => inR(r.date) && r.station === last).map((r) => [r.date, sec(r), r.model, r.result, Math.max(1, Number(r.qty) || 1), r.remark || "", r.name || "", r.serial]);
+      const scans = db.trace.filter((r) => inR(r.date) && isPackSt(r.station)).map((r) => [r.date, sec(r), r.model, r.result, Math.max(1, Number(r.qty) || 1), r.remark || "", r.name || "", r.serial]);
       const downtime = db.downtime.filter((r) => inR(r.date)).map((r) => ({ id: r.id, date: r.date, start: r.start, end: r.end || "", minutes: r.minutes || 0, model: r.model || "", station: r.station, category: r.category, detail: r.detail, by: r.by, closedBy: r.closedBy || "" }));
       const pm = {}; db.plan.filter((r) => inR(r.date)).forEach((r) => (pm[r.date + "|" + r.model] = { date: r.date, model: r.model, target: Number(r.target) || 0, perHour: Number(r.perHour) || 0, start: r.start, end: r.end }));
       return { ok: true, from, to, today: ymd(), scans, downtime, plans: Object.values(pm) };
@@ -322,14 +333,14 @@
       if (r.status !== "CLOSED") { andon.push(it); if (stations[r.station]) stations[r.station].andon = it; }
       if (r.date === date) { dmin += it.minutes; dlist.push(it); }
     });
-    const first = CFG.STATIONS[0].code, last = CFG.STATIONS[CFG.STATIONS.length - 1].code;
+    const first = CFG.STATIONS[0].code;
     let outPcs = 0, ngPcs = 0, scans = 0;
     const input = new Set(), ngSerials = new Set(), hourly = {}, ngList = [];
     tr.forEach((r) => {
       if (r.station === first) input.add(r.serial);
       const q = Math.max(1, Number(r.qty) || 1);
-      if (r.station === last && r.result === "OK") { outPcs += q; scans++; const h = r.time.slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
-      if (r.station === last && r.result === "NG") ngPcs += q;
+      if (isPackSt(r.station) && r.result === "OK") { outPcs += q; scans++; const h = r.time.slice(0, 2); hourly[h] = (hourly[h] || 0) + q; }
+      if (isPackSt(r.station) && r.result === "NG") ngPcs += q;
       if (r.result === "NG") { ngSerials.add(r.serial); ngList.push({ time: r.time, serial: r.serial, station: r.station, remark: r.remark, name: r.name }); }
     });
     const repairs = {}, defects = {};
@@ -481,7 +492,7 @@
   }
 
   window.PIU_API = {
-    LS, K, uid, isDemo, needSetup, connectLink, apiUrl, token, evalItem, ymd, hm, stationIndex,
+    LS, K, uid, isDemo, needSetup, PACK_ST, isPackSt, packSt, setServerInfo, connectLink, apiUrl, token, evalItem, ymd, hm, stationIndex,
     ROLE_TH, PERM, PERM_GROUPS, PERM_KEYS, PERM_LABEL, defaultPerms, setRolePerms, getRolePerms, rolePermList, parsePerms, effPerms, normRole, normStations, normUser, can, canStation,
     users: () => read("users", {}, "users"),
     setApi(url, tok) { LS.set(K.url, (url || "").trim()); LS.set(K.token, (tok || "").trim()); },

@@ -141,23 +141,19 @@
       const fpChip = x.fp ? `<span class="chip ${x.fp.result === "OK" ? "ok" : "ng"}">FP ${x.fp.result}</span>` : `<span class="chip">FP –</span>`;
       const dChip = `<span class="chip ${x.dailyDone ? "ok" : ""}">Daily ${x.dailyDone ? "✓" : "–"}</span>`;
       // scanning happens only once, at packing: cards show readiness, not per-station scan counts
-      const ng = x.st.ng || 0;
-      return (pos, arr) => `<button class="st-node ${x.cls}" data-station="${s.code}" style="${pos}">${arr}
+      // pack NG scans made before ST.08 existed are at ST.07: show them on the packing card
+      const stOf = (c) => (S.status && S.status.stations && S.status.stations[c]) || {};
+      const pack = s.code === API.PACK_ST;
+      const ng = pack ? (x.st.ng || 0) + (stOf("ST.07").ng || 0) : s.code === "ST.07" ? 0 : (x.st.ng || 0);
+      return (pos, arr) => `<button class="st-node ${x.cls}${pack ? " st-pack" : ""}" data-station="${s.code}" style="${pos}">${arr}
           ${x.st.andon ? `<span class="andon-tag">🚨 ANDON</span>` : ""}
-          ${i === 0 ? `<span class="io-tag">INPUT</span>` : ""}
+          ${i === 0 ? `<span class="io-tag">INPUT</span>` : ""}${i === S.stations.length - 1 ? `<span class="io-tag out">OUTPUT</span>` : ""}
           <div class="st-code">${s.code}</div>
           <div class="st-name">${esc(info.name)}</div>
           <div class="st-chips">${dChip}${fpChip}${ng ? `<span class="chip ng">NG ${ng}</span>` : ""}</div>
-          <div class="st-hint">แตะเพื่อดู OWS · Daily · FP</div>
+          ${pack ? `<div class="pack-count"><b>${k0.scans || 0}</b> กล่อง · ${k0.output || 0} ชิ้น</div>` : `<div class="st-hint">แตะเพื่อดู OWS · Daily · FP</div>`}
         </button>`;
     });
-    nodes.push((pos, arr) => `<button class="st-node st-pack" data-go="pack" style="${pos}">${arr}
-          <span class="io-tag out">OUTPUT</span>
-          <div class="st-code">แพ็ค</div>
-          <div class="st-name">สแกนแพ็ค · Packing</div>
-          <div class="pack-count"><b>${k0.scans || 0}</b> กล่อง</div>
-          <div class="st-hint">${k0.output || 0} ชิ้น · จุดสแกนเดียว</div>
-        </button>`);
     const half = Math.ceil(nodes.length / 2);
     $("#lineFlow").style.setProperty("--ucols", half);
     $("#lineFlow").innerHTML = nodes.map((f, i) => i < half
@@ -200,7 +196,7 @@
   // scans waiting in the offline queue are not on the server yet: add them so counts keep moving
   function withQueued(st) {
     if (!st) return st;
-    const today = API.ymd(), last = S.stations[S.stations.length - 1].code;
+    const today = API.ymd();
     const jobs = API.queue().filter((j) => j.kind === "trace" && j.data.model === S.model && API.ymd(new Date(j.createdAt)) === today);
     if (!jobs.length) return st;
     const x = JSON.parse(JSON.stringify(st)); x.kpi = x.kpi || {}; x.hourly = x.hourly || {}; x.stations = x.stations || {};
@@ -208,7 +204,7 @@
       const s2 = x.stations[j.data.station]; if (s2) { if (j.data.result === "NG") s2.ng = (s2.ng || 0) + 1; else s2.ok = (s2.ok || 0) + 1; }
       if (j.data.station === S.stations[0].code) x.kpi.input = (x.kpi.input || 0) + 1;
       if (j.data.result === "NG") x.kpi.ng = (x.kpi.ng || 0) + 1;
-      if (j.data.station === last && j.data.result === "OK") {
+      if (API.isPackSt(j.data.station) && j.data.result === "OK") {
         const q = Math.max(1, Number(j.data.qty) || 1);
         x.kpi.output = (x.kpi.output || 0) + q; if (x.kpi.good != null) x.kpi.good += q; x.kpi.scans = (x.kpi.scans || 0) + 1;
         const h = API.hm(new Date(j.createdAt)).slice(0, 2); x.hourly[h] = (x.hourly[h] || 0) + q;
@@ -258,6 +254,7 @@
     $("#stCode").textContent = code;
     $("#stName").textContent = info.name;
     $("#stModel").textContent = S.model + (info.desc ? " · " + info.desc : "");
+    $("#goPackBtn").hidden = code !== API.PACK_ST || !viewOk("pack");
     S.daily = {}; S.fp = {};
     renderSkillWarn(); renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderStationDots();
     setTab(S.tab);
@@ -730,7 +727,7 @@
       const reps = await Promise.all(S.models.map((m) => API.report(m.code, date).catch(() => null)));
       const tr = await API.exportRows("", date).catch(() => ({ header: [], rows: [] }));
       const H = tr.header || [], col = (n) => H.indexOf(n);
-      const scans = (tr.rows || []).filter((r) => r[col("Station")] === lastSt()).map((r) => ({ time: r[col("Time")], model: r[col("Model")], result: r[col("Result")],
+      const scans = (tr.rows || []).filter((r) => API.isPackSt(r[col("Station")])).map((r) => ({ time: r[col("Time")], model: r[col("Model")], result: r[col("Result")],
         qty: Number(r[col("Qty")]) || 1, remark: r[col("Remark")], name: r[col("Name")], serial: r[col("Serial")] }));
       const hourly = {}; let plan = null;
       reps.forEach((r) => { if (!r) return; Object.entries(r.hourly || {}).forEach(([h, v]) => (hourly[h] = (hourly[h] || 0) + v)); if (r.plan && (!plan || (r.plan.end || "") > (plan.end || ""))) plan = r.plan; });
@@ -763,7 +760,7 @@
   // ======================= PACK SCAN (one scanner at the end of the line) =======================
   // Every scan = one packed box at the last station, counted as Qty pieces.
   const PK = { res: "OK" };
-  const lastSt = () => S.stations[S.stations.length - 1].code;
+  const lastSt = () => API.packSt(); // ST.08 Packing (ST.07 while the Apps Script is still the old version)
   // pieces per scan: Master sheet (Type MODEL, column PackQty) wins, then this tablet's setting, then config.js
   const packQty = () => Math.max(1, Number(modelObj(S.model).packQty || LS.get("piu.packQty." + S.model, (CFG.PACK_QTY || {})[S.model] || 1)) || 1);
   const packLogKey = () => "piu.pack." + S.model + "." + API.ymd();
@@ -1134,9 +1131,12 @@
     const dtMin = (r.downtime && r.downtime.minutes) || 0;
     $("#repKpis").innerHTML = [["แพ็ค (กล่อง)", k.scans != null ? k.scans : (k.output || 0), ""], ["ผลิตเสร็จ (ชิ้น)", k.output || 0, "ok"], ["NG", k.ng || 0, "ng"], ["FPY", k.fpy == null ? "–" : k.fpy + "%", ""], ["หยุดไลน์ (นาที)", dtMin, dtMin ? "ng" : ""], ["OEE", (() => { const o = oeeCalc(r, S.model, date); return o && o.oee != null ? pctTxt(o.oee) + "%" : "–"; })(), oeeCls((oeeCalc(r, S.model, date) || {}).oee)]]
       .map(([l, v, c]) => `<div class="kpi"><div class="kpi-label">${l}</div><div class="kpi-val ${c}">${v}</div></div>`).join("");
-    $("#repTable").innerHTML = `<tr><th>สถานี</th><th>ชื่อ</th><th>OK</th><th>NG</th><th>First Piece</th><th>หยุดไลน์</th></tr>` + S.stations.map((s) => {
+    // one scan point (ST.08 Packing): no per-station OK count; pack NG made before ST.08 existed sits at ST.07
+    const ngOf = (c) => c === API.PACK_ST ? ((r.stations[c] || {}).ng || 0) + ((r.stations["ST.07"] || {}).ng || 0) : c === "ST.07" ? 0 : ((r.stations[c] || {}).ng || 0);
+    $("#repTable").innerHTML = `<tr><th>สถานี</th><th>ชื่อ</th><th>First Piece</th><th>NG</th><th>หยุดไลน์</th></tr>` + S.stations.map((s) => {
       const x = r.stations[s.code] || {}; const dt = ((r.downtime && r.downtime.list) || []).filter((d) => d.station === s.code).reduce((t, d) => t + (d.minutes || 0), 0);
-      return `<tr><td class="mono">${s.code}</td><td>${esc(stationInfo(s.code).name)}</td><td class="num">${x.ok || 0}</td><td class="num">${x.ng || 0}</td><td>${x.fp ? `<span class="badge ${x.fp.result === "OK" ? "ok" : "ng"}">${x.fp.result}</span> ${esc(x.fp.time)} ${esc(x.fp.name)}` : "<span class='muted'>ยังไม่ตรวจ</span>"}</td><td class="num">${dt ? dt + " น." : "–"}</td></tr>`;
+      const pk = s.code === API.PACK_ST ? ` <span class="muted">· แพ็ค ${k.scans || 0} กล่อง / ${k.output || 0} ชิ้น</span>` : "";
+      return `<tr><td class="mono">${s.code}</td><td>${esc(stationInfo(s.code).name)}${pk}</td><td>${x.fp ? `<span class="badge ${x.fp.result === "OK" ? "ok" : "ng"}">${x.fp.result}</span> ${esc(x.fp.time)} ${esc(x.fp.name)}` : "<span class='muted'>ยังไม่ตรวจ</span>"}</td><td class="num">${ngOf(s.code)}</td><td class="num">${dt ? dt + " น." : "–"}</td></tr>`;
     }).join("");
     $("#repDaily").innerHTML = CFG.SHIFTS.map((sh) => { const d = r.daily && r.daily[sh.code]; return `<div class="tl-row"><span class="st">${esc(sh.name)}</span><div>${d ? `${esc(d.time)} · ${esc(d.name)}${d.ngItems && d.ngItems.length ? `<ul class="rep-list">${d.ngItems.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}` : "<span class='muted'>ยังไม่ได้ตรวจ</span>"}</div><span class="badge ${d ? (d.ng ? "ng" : "ok") : "q"}">${d ? (d.ng ? "NG " + d.ng : "OK") : "–"}</span></div>`; }).join("");
     const fpNg = r.fpNg || {};
@@ -1544,7 +1544,7 @@
     try {
       const b = await API.bootstrap();
       S.master = b.master || []; S.docs = b.docs || [];
-      API.setRolePerms(b.rolePerms);
+      API.setRolePerms(b.rolePerms); API.setServerInfo(b);
       if (b.me && S.user && String(b.me.empId) === String(S.user.empId)) { S.user = API.normUser(Object.assign({}, S.user, b.me)); LS.set("piu.user", S.user); }
       S.connFailed = !!b.fromCache;
       applyMaster();
@@ -1561,6 +1561,7 @@
       const b = e.target.closest("[data-model]"); if (!b) return;
       S.model = b.dataset.model; LS.set("piu.model", S.model); renderModels(); S.status = null; renderLine(); refreshStatus().then(renderView);
     });
+    $("#goPackBtn").addEventListener("click", () => setView("pack"));
     $("#lineFlow").addEventListener("click", (e) => {
       const g = e.target.closest("[data-go]"); if (g) { if (viewOk(g.dataset.go)) setView(g.dataset.go); return; }
       const n = e.target.closest("[data-station]"); if (n) openStation(n.dataset.station);

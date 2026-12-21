@@ -417,7 +417,7 @@ body.gated .mainnav { display: none; }
 .btn-danger { background: var(--ng); color: #fff; }
 .st-node.s-andon { border-color: var(--ng); animation: alarm 1.4s infinite; }
 .st-node .andon-tag { position: absolute; top: -11px; left: 12px; white-space: nowrap; background: var(--ng); color: #fff; font: 700 11px var(--mono); padding: 2px 8px; border-radius: 6px; letter-spacing: .08em; }
-.andon-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.andon-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .andon-card { border-radius: 18px; padding: 16px 12px; text-align: center; background: var(--panel); border: 1.5px solid var(--line-strong); cursor: pointer; color: var(--text); font-family: var(--font); display: grid; gap: 6px; min-height: 150px; align-content: center; }
 .andon-card .st-code { font-size: 24px; }
 .andon-card.on { background: linear-gradient(160deg, var(--ng), color-mix(in srgb, var(--ng) 60%, #000)); border-color: var(--ng); color: #fff; animation: alarm 1.4s infinite; }
@@ -624,7 +624,7 @@ body.gated { overflow: hidden; }
 .gh-unit { position: absolute; top: -7px; left: 0; width: 24px; height: 24px; border-radius: 6px; background: linear-gradient(135deg, #22d3ee, #3b82f6); box-shadow: 0 0 16px rgba(34, 211, 238, .8); animation: ride 7s linear infinite; }
 .gh-unit.u2 { animation-delay: -3.5s; }
 @keyframes ride { 0% { left: 0; opacity: 0; } 6% { opacity: 1; } 94% { opacity: 1; } 100% { left: calc(100% - 24px); opacity: 0; } }
-.gh-line ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; font: 700 11px var(--mono); color: #8ea3c7; }
+.gh-line ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); text-align: center; font: 700 11px var(--mono); color: #8ea3c7; }
 .gh-line li::before { content: ""; display: block; width: 8px; height: 8px; margin: 0 auto 6px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
 .gh-chips { position: relative; display: flex; flex-wrap: wrap; gap: 8px; }
 .gh-chips span { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #cfe3ff; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); }
