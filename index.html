@@ -17,11 +17,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <script src="assets/js/i18n-dict.js?v=48"></script>
-  <script src="assets/js/i18n.js?v=48"></script>
-  <link rel="stylesheet" href="assets/css/app.css?v=48">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=48">
-  <link rel="stylesheet" href="assets/css/dashboard.css?v=48">
+  <script src="assets/js/i18n-dict.js?v=49"></script>
+  <script src="assets/js/i18n.js?v=49"></script>
+  <link rel="stylesheet" href="assets/css/app.css?v=49">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=49">
+  <link rel="stylesheet" href="assets/css/dashboard.css?v=49">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -194,6 +194,7 @@
       <button type="button" class="nav-gt" aria-expanded="true"><span class="nav-gt-txt">งานผลิต</span><small>Production</small><svg viewBox="0 0 24 24" class="ico chev"><path d="M6 9l6 6 6-6"/></svg></button>
       <button data-view="pack" class="nav-pack"><svg viewBox="0 0 24 24" class="ico"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg><span>สแกนแพ็ค</span></button>
       <button data-view="line" class="active"><svg viewBox="0 0 24 24" class="ico"><path d="M3 20h18M5 20V9l4 3V9l4 3V9l4 3V4h2v16"/></svg><span>ไลน์ผลิต</span></button>
+      <button data-view="daily"><svg viewBox="0 0 24 24" class="ico"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V2.8h6V4M8.8 13l2.3 2.3 4.2-4.6"/></svg><span>Daily Check</span></button>
       <button data-view="plan"><svg viewBox="0 0 24 24" class="ico"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>แผน / ผลผลิต</span></button>
       <button data-view="andon"><svg viewBox="0 0 24 24" class="ico"><path d="M6 18V11a6 6 0 1 1 12 0v7"/><path d="M4 18h16M12 2v2M3.5 6.5l1.5 1M20.5 6.5L19 7.5"/></svg><span>Andon / หยุดไลน์</span><b class="nav-badge alarm" id="navAndon" hidden>0</b></button>
     </div>
@@ -331,19 +332,10 @@
       <!-- DAILY -->
       <div class="tab-panel" data-panel="daily">
         <div class="card">
-          <div class="card-head">
-            <h3>ใบตรวจเช็คประจำวัน <span class="en">Daily check sheet</span></h3>
-            <div class="row gap-s">
-              <label class="muted">กะ</label>
-              <div class="seg" id="shiftSeg"></div>
-            </div>
-          </div>
+          <div class="card-head"><h3>ใบตรวจเช็คประจำวัน <span class="en">Daily check sheet</span></h3></div>
           <div id="dailyDone" class="banner ok" hidden></div>
-          <div id="dailyList" class="checklist"></div>
-          <div class="form-foot">
-            <div class="progress"><span id="dailyProg"></span></div>
-            <button class="btn btn-primary btn-lg" id="dailySubmit">บันทึกใบตรวจเช็ค</button>
-          </div>
+          <p class="muted">ตรวจครั้งเดียวต่อกะ ใช้ร่วมกันทั้งไลน์ ไม่ต้องตรวจแยกทีละสถานี</p>
+          <button class="btn btn-primary btn-lg" id="dailyOpen">เปิดใบตรวจเช็ค</button>
         </div>
       </div>
 
@@ -498,6 +490,13 @@
     <section id="view-exam" class="view">
       <div class="line-head"><div><h1>ข้อสอบทักษะ <span class="en">Skill exam</span></h1><p class="muted">A ข้อเขียน + C แก้ปัญหา (ตรวจอัตโนมัติ) · B ภาคปฏิบัติตาม OWS (ผู้ประเมินให้คะแนน) · รูปหลักฐานทุกครั้ง · ผลขึ้น Skill Matrix ทันที</p></div></div>
       <div id="exm"></div>
+    </section>
+
+    <!-- ============ DAILY CHECK (whole line, once per shift) ============ -->
+    <section id="view-daily" class="view">
+      <div class="line-head"><div><h1>Daily Check <span class="en">Daily check sheet</span></h1><p class="muted">ใบตรวจเช็คประจำวันของไลน์ ตรวจ 1 ครั้งต่อกะ ก่อนเริ่มผลิต</p></div>
+        <div class="seg dy-tabs" id="dyTabs"><button type="button" data-t="check" class="active">ตรวจวันนี้</button><button type="button" data-t="month">ตารางทั้งเดือน</button></div></div>
+      <div id="dyBody"></div>
     </section>
 
     <!-- ============ ASSEMBLY PRACTICE (training evidence) ============ -->
@@ -720,6 +719,8 @@
     </form>
   </dialog>
 
+  <dialog id="dyDlg" class="dlg"><div class="dlg-body"><div id="dyDlgBody"></div><button type="button" class="btn btn-ghost" id="dyDlgClose">ปิด</button></div></dialog>
+
   <!-- ============ PHONE: bottom tab bar + menu sheet (mobile.js) ============ -->
   <nav id="tabbar" class="tabbar" aria-label="เมนูมือถือ"></nav>
   <div id="menuSheet" class="sheet-wrap" hidden>
@@ -734,17 +735,18 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=48"></script>
-  <script src="assets/js/mobile.js?v=48"></script>
-  <script src="assets/js/ui-dialog.js?v=48"></script>
-  <script src="assets/js/api.js?v=48"></script>
-  <script src="assets/js/report-pdf.js?v=48"></script>
-  <script src="assets/js/staff.js?v=48"></script>
-  <script src="assets/js/app.js?v=48"></script>
-  <script src="assets/js/history.js?v=48"></script>
-  <script src="assets/js/dashboard.js?v=48"></script>
-  <script src="assets/js/exam.js?v=48"></script>
-  <script src="assets/js/practice.js?v=48"></script>
+  <script src="assets/js/config.js?v=49"></script>
+  <script src="assets/js/mobile.js?v=49"></script>
+  <script src="assets/js/ui-dialog.js?v=49"></script>
+  <script src="assets/js/api.js?v=49"></script>
+  <script src="assets/js/report-pdf.js?v=49"></script>
+  <script src="assets/js/staff.js?v=49"></script>
+  <script src="assets/js/app.js?v=49"></script>
+  <script src="assets/js/history.js?v=49"></script>
+  <script src="assets/js/dashboard.js?v=49"></script>
+  <script src="assets/js/exam.js?v=49"></script>
+  <script src="assets/js/practice.js?v=49"></script>
+  <script src="assets/js/daily.js?v=49"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>
