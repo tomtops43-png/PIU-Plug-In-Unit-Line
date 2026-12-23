@@ -605,6 +605,7 @@
     else if (S.view === "history" && window.PIU_HIST) window.PIU_HIST.show();
     else if (S.view === "dash" && window.PIU_DASH) window.PIU_DASH.show();
     else if ((S.view === "skill" || S.view === "exam") && window.PIU_EXAM) window.PIU_EXAM.show(S.view);
+    else if (S.view === "practice" && window.PIU_PRACTICE) window.PIU_PRACTICE.show();
   }
 
   // ---------- pareto helper ----------

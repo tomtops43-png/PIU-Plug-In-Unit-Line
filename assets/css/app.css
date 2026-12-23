@@ -1221,3 +1221,28 @@ textarea.ux-in { height: auto; min-height: 84px; padding-top: 12px; resize: vert
 .st-node.s-andon.late * { color: #fff; }
 @keyframes andonLate { 0% { background: #7f1d1d; box-shadow: 0 0 0 4px rgba(127, 29, 29, .55); } 100% { background: #b91c1c; box-shadow: 0 0 0 0 rgba(127, 29, 29, 0); } }
 @media (prefers-reduced-motion: reduce) { .st-node.s-andon.late, .andon-card.on.late, .andon-pill.late, .net-banner .nb-dot { animation: none; } }
+
+/* ---------- assembly practice (practice.js) ---------- */
+.prc-form { margin-bottom: 16px; }
+.prc-form .lbl { display: block; margin: 16px 0 6px; }
+.prc-form .h-quick button, .prc-mdl button { min-height: 44px; min-width: 60px; }
+.prc-form .input, .prc-grid .input { width: 100%; min-width: 0; }
+.prc-form textarea.input { height: auto; padding: 10px 12px; }
+.prc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0 14px; }
+.prc-grid > div { min-width: 0; }
+.prc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.prc-chips:not(:empty) { margin-bottom: 8px; }
+.prc-chips button { min-height: 44px; border: 0; border-radius: 999px; padding: 6px 14px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font: 600 14px var(--font); cursor: pointer; }
+.prc-emps { max-height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; }
+.prc-emps button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: 500 15px var(--font); text-align: left; cursor: pointer; }
+.prc-emps button i { flex: none; width: 22px; height: 22px; border: 1.5px solid var(--line-strong); border-radius: 6px; font: 700 14px/20px var(--font); text-align: center; color: #fff; }
+.prc-emps button.on i { background: var(--accent-2); border-color: var(--accent-2); }
+.prc-ph .ex-ph img, .prc-ph .ex-add { width: 130px; height: 130px; }
+.prc-ph .ex-add { text-align: center; }
+.prc-ph .ex-ph button { width: 44px; height: 44px; top: 2px; right: 2px; }
+.prc-save { width: 100%; margin-top: 16px; }
+.prc-mdl { margin: 12px 0; }
+.prc-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.prc-item { border-top: 1px solid var(--line); padding: 14px 0; display: grid; gap: 8px; min-width: 0; }
+.prc-top, .prc-names { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.prc-names { font-weight: 600; }

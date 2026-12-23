@@ -17,6 +17,8 @@
  *      kind = daily | fp | trace | ng | plan | andon_open | andon_close | user | model | exam | examq | exambank
  * Skill exams: GET ?action=exam (config + question bank), skillmatrix, examresults&empId=&skill=, examqueue
  *              photos of each practical exam are saved in the Drive folder EXAM_FOLDER_ID (created if missing)
+ * Assembly practice: GET ?action=practice&from=&to= ; POST kind practice -> sheet PracticeLog (created on first save),
+ *              photos in the Drive folder PRACTICE_FOLDER_ID (created if missing)
  */
 
 var TZ = 'Asia/Bangkok';
@@ -41,7 +43,10 @@ var SHEETS = {
   // practical-exam queue: people scheduled / waiting for the hands-on exam (Status WAIT | DONE | CANCEL)
   ExamQueue:    ['Timestamp', 'QueueId', 'EmpID', 'Name', 'Position', 'Skill', 'Model', 'DueDate', 'Status', 'By', 'Note', 'ClientId'],
   // which skills a position (Scope POS) or one person (Scope EMP) must take; latest row per Scope+Key wins; Skills '-' = none, 'RESET' = back to the default
-  SkillReq:     ['Timestamp', 'Scope', 'Key', 'Skills', 'By', 'ClientId']
+  SkillReq:     ['Timestamp', 'Scope', 'Key', 'Skills', 'By', 'ClientId'],
+  // assembly practice (training evidence, not an exam): one row per employee; people who practised together share PracticeId + photos.
+  // Date = day of the practice, Timestamp = when it was recorded
+  PracticeLog:  ['Timestamp', 'PracticeId', 'Date', 'EmpID', 'Name', 'Position', 'Model', 'Stations', 'Qty', 'TrainerID', 'TrainerName', 'Note', 'Photos', 'ById', 'ByName', 'ClientId']
 };
 
 var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07', 'ST.08'];
@@ -75,6 +80,7 @@ function doGet(e) {
       case 'skillmatrix': return json_(skillMatrix_());
       case 'examresults': return json_(examResults_(p.empId, p.skill));
       case 'examqueue': return json_(examQueue_());
+      case 'practice':  return json_(practiceList_(p.from, p.to));
       default:          return json_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {
@@ -94,12 +100,13 @@ function doPost(e) {
     lock.waitLock(20000);
     var kind = body.kind;
     var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master',
-                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult', roleperm: 'RolePerm' };
+                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult', roleperm: 'RolePerm', practice: 'PracticeLog' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
+    if (kind === 'practice') practiceSheet_();
     if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && kind !== 'examedit' && kind !== 'roleperm' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_,
-                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_, roleperm: saveRolePerm_ };
+                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_, roleperm: saveRolePerm_, practice: savePractice_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -575,16 +582,16 @@ var ROLES = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var ALL4 = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var PERM_DEFAULT = {
   m_dash: ALL4, m_pack: ALL4, m_line: ALL4, m_plan: ALL4, m_ng: ALL4, m_andon: ALL4, m_history: ALL4, m_report: ['LEADER', 'QC', 'ADMIN'],
-  m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_team: ALL4,
+  m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_practice: ALL4, m_team: ALL4,
   trace: ALL4, daily: ALL4, andon_open: ALL4, andon_close: ALL4,
   fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'],
-  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], skillreq: ['LEADER', 'ADMIN'], examedit: ['ADMIN'], exambank: ['ADMIN'],
+  exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], skillreq: ['LEADER', 'ADMIN'], examedit: ['ADMIN'], exambank: ['ADMIN'], practice: ['LEADER', 'QC', 'ADMIN'],
   user: ['ADMIN'], model: ['ADMIN'], settings: ['ADMIN']
 };
 var PERM_KEYS = Object.keys(PERM_DEFAULT);
 var PERM_TH = { trace: 'สแกนแพ็ค / สแกน Serial', daily: 'Daily Check', andon_open: 'เรียก Andon', andon_close: 'ปิด Andon', fp: 'บันทึก First Piece',
   ng: 'บันทึก NG / ซ่อม', plan: 'ตั้งแผนผลิต', exam: 'คุมสอบ / บันทึกผลสอบ', examq: 'จัดคิวสอบปฏิบัติ', skillreq: 'ตั้งทักษะที่ต้องสอบ',
-  examedit: 'แก้ไขผลสอบย้อนหลัง', exambank: 'นำเข้าคลังข้อสอบ', user: 'เพิ่ม / แก้ไขพนักงาน', model: 'ผูกบาร์โค้ดรุ่น', settings: 'ตั้งค่าระบบ', roleperm: 'ตั้งค่าสิทธิ์ Role' };
+  examedit: 'แก้ไขผลสอบย้อนหลัง', exambank: 'นำเข้าคลังข้อสอบ', practice: 'บันทึกการซ้อมประกอบ', user: 'เพิ่ม / แก้ไขพนักงาน', model: 'ผูกบาร์โค้ดรุ่น', settings: 'ตั้งค่าระบบ', roleperm: 'ตั้งค่าสิทธิ์ Role' };
 /** '' -> null (follow the role); '-' -> []; else the known keys in the list. */
 function parsePerms_(v) {
   var s = Array.isArray(v) ? v.join(',') : String(v === null || v === undefined ? '' : v).trim();
@@ -680,6 +687,69 @@ function checkPermission_(kind, data, body) {
   if (kind === 'trace' && data.mode !== 'PACK' && !canStation_(u, String(data.station || '')))
     throw new Error(u.name + ' ยังไม่ผ่านการอบรมสถานี ' + data.station + ' (ดูคอลัมน์ Stations ในชีต Users)');
   return u;
+}
+// ---------- assembly practice (evidence that people trained; never changes the Skill Matrix)
+/** The PracticeLog sheet; made on first use, so setupSheets does not have to be run again. */
+function practiceSheet_() {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('PracticeLog');
+  if (sh && sh.getLastRow() > 0) return sh;
+  if (!sh) sh = ss.insertSheet('PracticeLog');
+  var h = SHEETS.PracticeLog;
+  sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#0b1426').setFontColor('#e8eefb');
+  sh.setFrozenRows(1);
+  return sh;
+}
+function practiceFolder_() {
+  var props = PropertiesService.getScriptProperties(), id = props.getProperty('PRACTICE_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* folder deleted: make a new one */ } }
+  var f = DriveApp.createFolder('PIU Practice Evidence (หลักฐานการซ้อมประกอบ)');
+  props.setProperty('PRACTICE_FOLDER_ID', f.getId());
+  return f;
+}
+function savePractice_(body) {
+  var d = body.data || {}, t = when_(body.createdAt), by = requireUser_(d.empId);
+  var date = String(d.date || t.date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('วันที่ไม่ถูกต้อง');
+  if (date > now_().date) throw new Error('วันที่ซ้อมเป็นวันล่วงหน้าไม่ได้');
+  checkModel_(d.model);
+  var picked = Array.isArray(d.stations) ? d.stations : [];
+  var stations = STATIONS.filter(function (s) { return picked.indexOf(s) >= 0; });
+  if (!stations.length) throw new Error('เลือกสถานีที่ซ้อมอย่างน้อย 1 สถานี');
+  var qty = Number(d.qty);
+  if (!(qty >= 1 && qty <= 999 && Math.floor(qty) === qty)) throw new Error('จำนวนชิ้นที่ซ้อมต้องเป็น 1–999');
+  var seen = {}, people = (d.people || []).map(String).filter(function (id) { if (seen[id]) return false; seen[id] = true; return true; }).map(requireUser_);
+  if (!people.length) throw new Error('เลือกพนักงานที่ซ้อมอย่างน้อย 1 คน');
+  var trainer = requireUser_(d.trainerId);
+  var photos = (d.photos || []).filter(function (x) { return /^data:image\//.test(String(x)); }).slice(0, 6);
+  if (!photos.length) throw new Error('ต้องมีรูปหลักฐานอย่างน้อย 1 รูป');
+  var id = 'PR' + date.replace(/-/g, '') + '-' + String(body.clientId).slice(0, 6).toUpperCase();
+  var folder = practiceFolder_();
+  var urls = photos.map(function (src, i) { return saveExamPhoto_(src, id + '_' + (i + 1) + '.jpg', folder); });
+  var rows = people.map(function (u) {
+    return [t.iso, id, date, u.empId, u.name, str_(u.position), d.model, stations.join(', '), String(qty), trainer.empId, trainer.name, str_(d.note).slice(0, 500), urls.join(' '), by.empId, by.name, body.clientId];
+  });
+  var sh = practiceSheet_(), at = sh.getLastRow() + 1;
+  sh.getRange(at, 1, rows.length, rows[0].length).setNumberFormat('@').setValues(rows);
+  sh.getRange(at, SHEETS.PracticeLog.indexOf('Qty') + 1, rows.length, 1).setNumberFormat('0').setValues(rows.map(function () { return [qty]; }));
+  return { ok: true, warnings: [], practiceId: id, saved: rows.length };
+}
+/** Practice sessions in a date range, newest first; people of one session are grouped. */
+function practiceList_(from, to) {
+  if (!SpreadsheetApp.getActive().getSheetByName('PracticeLog')) return { ok: true, sessions: [] };
+  var by = {}, list = [];
+  rows_('PracticeLog').forEach(function (r) {
+    var date = fmtDate_(r.Date);
+    if ((from && date < from) || (to && date > to)) return;
+    var id = str_(r.PracticeId), s = by[id];
+    if (!s) {
+      s = by[id] = { id: id, ts: str_(r.Timestamp), date: date, model: str_(r.Model), stations: str_(r.Stations).split(/[,\s]+/).filter(String), qty: Number(r.Qty) || 0,
+                     trainerId: str_(r.TrainerID), trainer: str_(r.TrainerName), note: str_(r.Note), photos: str_(r.Photos).split(/\s+/).filter(String), by: str_(r.ByName), people: [] };
+      list.push(s);
+    }
+    s.people.push({ empId: str_(r.EmpID), name: str_(r.Name), position: str_(r.Position) });
+  });
+  list.sort(function (a, b) { return b.date.localeCompare(a.date) || b.ts.localeCompare(a.ts); });
+  return { ok: true, sessions: list };
 }
 /** Adds or updates one row of the Users sheet (ADMIN only, checked in doPost). */
 function saveUser_(body) {
@@ -924,11 +994,11 @@ function saveExamImage_(dataUrl, name) {
   try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* domain policy */ }
   return f.getUrl();
 }
-function saveExamPhoto_(dataUrl, name) {
+function saveExamPhoto_(dataUrl, name, folder) {
   var m = String(dataUrl).match(/^data:(image\/[\w+.-]+);base64,(.+)$/);
   if (!m) return '';
   var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], name);
-  var f = examFolder_().createFile(blob);
+  var f = (folder || examFolder_()).createFile(blob);
   try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* domain policy: keep private */ }
   return f.getUrl();
 }
