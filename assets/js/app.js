@@ -12,7 +12,7 @@
     model: LS.get("piu.model", CFG.MODELS[0].code),
     station: null, tab: "ows", lang: LS.get("piu.lang", (window.PIU_I18N && PIU_I18N.docLang) || "TH"),
     shift: null, status: null,
-    daily: {}, fp: {}, scanRes: "OK",
+    fp: {}, scanRes: "OK",
     view: "line", ngFilter: "open", docLang: "", docType: "", report: null
   };
 
@@ -61,7 +61,7 @@
   const T = (x) => (window.PIU_I18N ? PIU_I18N.t(x) : x);
   const fmtMin = (m) => (m >= 60 ? Math.floor(m / 60) + " ชม. " + (m % 60) + " น." : m + " นาที");
   function itemsFor(type) {
-    return S.master.filter((m) => m.type === type && match(m.model, S.model) && (type === "DAILY" || match(m.station, S.station)));
+    return S.master.filter((m) => m.type === type && match(m.model, S.model) && match(m.station, S.station));
   }
 
   // ======================= header =======================
@@ -261,8 +261,8 @@
     $("#stName").textContent = info.name;
     $("#stModel").textContent = S.model + (info.desc ? " · " + info.desc : "");
     $("#goPackBtn").hidden = code !== API.PACK_ST || !viewOk("pack");
-    S.daily = {}; S.fp = {};
-    renderSkillWarn(); renderOws(); renderStationDocs(); renderDaily(); renderFp(); renderStationDots();
+    S.fp = {};
+    renderSkillWarn(); renderOws(); renderStationDocs(); renderFp(); renderStationDots();
     setTab(S.tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
     history.replaceState(null, "", "#" + encodeURIComponent(S.model) + "/" + code);
@@ -293,6 +293,7 @@
     $("#dotFp").className = "tab-dot " + (x.fp ? (x.fp.result === "OK" ? "ok" : "ng") : "");
     const d = S.status && S.status.daily && S.status.daily[S.shift];
     $("#dailyDone").hidden = !d;
+    $("#dailyOpen").textContent = d ? "ดูใบตรวจเช็ค" : "เปิดใบตรวจเช็ค";
     if (d) $("#dailyDone").textContent = `${shiftName(S.shift)}: ตรวจแล้วเวลา ${d.time} โดย ${d.name || "-"}${d.ng ? ` · พบ NG ${d.ng} ข้อ` : ""}`;
     $("#dailyDone").className = "banner " + (d && d.ng ? "ng" : "ok");
     $("#fpDone").hidden = !x.fp;
@@ -357,10 +358,10 @@
     }
   }
 
-  // ---------- check lists (daily + first piece) ----------
+  // ---------- first piece check list (the daily check has its own page: daily.js) ----------
   function ckRow(kind, it, i) {
     const key = kind + ":" + it.step + ":" + i;
-    const st = (kind === "daily" ? S.daily : S.fp)[key] || {};
+    const st = S.fp[key] || {};
     const res = it.inputType === "NUMBER" ? API.evalItem(it, st.value) : st.value;
     let ctrl;
     if (it.inputType === "NUMBER") {
@@ -379,28 +380,24 @@
       </div>`;
   }
   function renderList(kind) {
-    const items = itemsFor(kind === "daily" ? "DAILY" : "FP");
-    const box = kind === "daily" ? $("#dailyList") : $("#fpList");
+    const items = itemsFor("FP");
+    const box = $("#fpList");
     box.innerHTML = items.length ? items.map((it, i) => ckRow(kind, it, i)).join("")
       : `<div class="empty">ยังไม่มีหัวข้อตรวจในชีต Master สำหรับ ${esc(S.model)} ${kind === "fp" ? esc(S.station) : ""}</div>`;
     updateProgress(kind);
   }
   function updateProgress(kind) {
-    const items = itemsFor(kind === "daily" ? "DAILY" : "FP");
-    const store = kind === "daily" ? S.daily : S.fp;
+    const items = itemsFor("FP");
+    const store = S.fp;
     const done = items.filter((it, i) => { const v = (store[kind + ":" + it.step + ":" + i] || {}).value; return v !== undefined && v !== ""; }).length;
-    $(kind === "daily" ? "#dailyProg" : "#fpProg").style.width = (items.length ? (100 * done / items.length) : 0) + "%";
+    $("#fpProg").style.width = (items.length ? (100 * done / items.length) : 0) + "%";
     return { items, done };
-  }
-  function renderDaily() {
-    $("#shiftSeg").innerHTML = CFG.SHIFTS.map((s) => `<button data-shift="${s.code}" class="${s.code === S.shift ? "active" : ""}">${esc(s.name)}</button>`).join("");
-    renderList("daily");
   }
   function renderFp() { $("#fpSerial").value = ""; renderList("fp"); }
 
   function bindList(kind) {
-    const box = kind === "daily" ? $("#dailyList") : $("#fpList");
-    const store = () => (kind === "daily" ? S.daily : S.fp);
+    const box = $("#fpList");
+    const store = () => S.fp;
     box.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-v]"); if (!b) return;
       const k = b.dataset.key; store()[k] = Object.assign({}, store()[k], { value: b.dataset.v });
@@ -411,7 +408,7 @@
       const el = e.target; const k = el.dataset.key; if (!k) return;
       if (el.hasAttribute("data-num")) {
         store()[k] = Object.assign({}, store()[k], { value: el.value.replace(",", ".") });
-        const items = itemsFor(kind === "daily" ? "DAILY" : "FP");
+        const items = itemsFor("FP");
         const idx = Number(k.split(":").pop());
         const res = API.evalItem(items[idx], store()[k].value);
         const row = el.closest(".ck"); row.classList.toggle("ok", res === "OK"); row.classList.toggle("ng", res === "NG");
@@ -428,7 +425,7 @@
     const { items, done } = updateProgress(kind);
     if (!items.length) return;
     if (done < items.length) { toast(`ยังตรวจไม่ครบ (${done}/${items.length} ข้อ)`, "warn"); return; }
-    const store = kind === "daily" ? S.daily : S.fp;
+    const store = S.fp;
     const rows = items.map((it, i) => {
       const st = store[kind + ":" + it.step + ":" + i] || {};
       return { step: it.step, item: it.item, inputType: it.inputType, min: it.min, max: it.max, unit: it.unit || "",
@@ -436,22 +433,22 @@
     });
     const ngNoRemark = rows.filter((r) => r.result === "NG" && !r.remark);
     if (ngNoRemark.length) { toast("ข้อที่ NG ต้องระบุอาการ / การแก้ไข", "warn"); renderList(kind); return; }
-    const data = { model: S.model, station: kind === "daily" ? "LINE" : S.station, shift: S.shift, empId: S.user.empId, name: S.user.name, items: rows };
+    const data = { model: S.model, station: S.station, shift: S.shift, empId: S.user.empId, name: S.user.name, items: rows };
     if (kind === "fp") {
       data.serial = $("#fpSerial").value.trim().toUpperCase();
       if (!data.serial) { toast("กรอก Serial ของชิ้นงานแรก", "warn"); $("#fpSerial").focus(); return; }
     }
-    const btn = kind === "daily" ? $("#dailySubmit") : $("#fpSubmit");
+    const btn = $("#fpSubmit");
     btn.disabled = true;
     try {
       const res = await API.submit(kind, data);
       const ng = rows.filter((r) => r.result === "NG").length;
       const overall = res.overall || (ng ? "NG" : "OK");
       if (!res.sent) toast("ออฟไลน์: บันทึกไว้ในเครื่องแล้ว จะส่งอัตโนมัติเมื่อมีสัญญาณ", "warn");
-      else toast(kind === "fp" ? `บันทึก First Piece แล้ว · ผล ${overall}` : `บันทึกใบตรวจเช็ค${shiftName(S.shift)}แล้ว${ng ? ` · NG ${ng} ข้อ` : ""}`, overall === "OK" ? "ok" : "ng");
+      else toast(`บันทึก First Piece แล้ว · ผล ${overall}`, overall === "OK" ? "ok" : "ng");
       beep(overall === "OK");
-      if (kind === "daily") S.daily = {}; else S.fp = {};
-      kind === "daily" ? renderDaily() : renderFp();
+      S.fp = {};
+      renderFp();
       refreshStatus();
     } catch (e) {
       toast("บันทึกไม่สำเร็จ: " + e.message, "ng");
@@ -608,6 +605,7 @@
     else if (S.view === "history" && window.PIU_HIST) window.PIU_HIST.show();
     else if (S.view === "dash" && window.PIU_DASH) window.PIU_DASH.show();
     else if ((S.view === "skill" || S.view === "exam") && window.PIU_EXAM) window.PIU_EXAM.show(S.view);
+    else if (S.view === "daily" && window.PIU_DAILY) window.PIU_DAILY.show();
     else if (S.view === "practice" && window.PIU_PRACTICE) window.PIU_PRACTICE.show();
   }
 
@@ -1201,7 +1199,8 @@
       const pk = s.code === API.PACK_ST ? ` <span class="muted">· แพ็ค ${k.scans || 0} กล่อง / ${k.output || 0} ชิ้น</span>` : "";
       return `<tr><td class="mono">${s.code}</td><td>${esc(stationInfo(s.code).name)}${pk}</td><td>${x.fp ? `<span class="badge ${x.fp.result === "OK" ? "ok" : "ng"}">${x.fp.result}</span> ${esc(x.fp.time)} ${esc(x.fp.name)}` : "<span class='muted'>ยังไม่ตรวจ</span>"}</td><td class="num">${ngOf(s.code)}</td><td class="num">${dt ? dt + " น." : "–"}</td></tr>`;
     }).join("");
-    $("#repDaily").innerHTML = CFG.SHIFTS.map((sh) => { const d = r.daily && r.daily[sh.code]; return `<div class="tl-row"><span class="st">${esc(sh.name)}</span><div>${d ? `${esc(d.time)} · ${esc(d.name)}${d.ngItems && d.ngItems.length ? `<ul class="rep-list">${d.ngItems.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}` : "<span class='muted'>ยังไม่ได้ตรวจ</span>"}</div><span class="badge ${d ? (d.ng ? "ng" : "ok") : "q"}">${d ? (d.ng ? "NG " + d.ng : "OK") : "–"}</span></div>`; }).join("");
+    // the night shift is listed only on days it was checked
+    $("#repDaily").innerHTML = CFG.DAILY_SHIFTS.filter((sh) => sh.code === "D" || (r.daily && r.daily[sh.code])).map((sh) => { const d = r.daily && r.daily[sh.code]; return `<div class="tl-row"><span class="st">${esc(sh.name)}</span><div>${d ? `${esc(d.time)} · ${esc(d.name)}${d.ngItems && d.ngItems.length ? `<ul class="rep-list">${d.ngItems.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}` : "<span class='muted'>ยังไม่ได้ตรวจ</span>"}</div><span class="badge ${d ? (d.ng ? "ng" : "ok") : "q"}">${d ? (d.ng ? "NG " + d.ng : "OK") : "–"}</span></div>`; }).join("");
     const fpNg = r.fpNg || {};
     $("#repFp").innerHTML = Object.keys(fpNg).length ? Object.entries(fpNg).map(([st, items]) => `<div class="tl-row"><span class="st">${esc(st)}</span><ul class="rep-list">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul><span class="badge ng">NG</span></div>`).join("") : `<div class="empty">ไม่มีหัวข้อที่ไม่ผ่าน</div>`;
     pareto($("#repDefects"), r.defects);
@@ -1647,9 +1646,8 @@
     $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); });
     $("#langSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-lang]"); if (!b) return; S.lang = b.dataset.lang; LS.set("piu.lang", S.lang); renderOws(); });
     $("#owsReload").addEventListener("click", async () => { await loadBootstrap(); renderOws(); toast(`DocIndex ${S.docs.length} แถว`, S.docs.length ? "ok" : "warn"); });
-    $("#shiftSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-shift]"); if (!b) return; S.shift = b.dataset.shift; renderDaily(); renderStationDots(); });
-    bindList("daily"); bindList("fp");
-    $("#dailySubmit").onclick = () => submitList("daily");
+    $("#dailyOpen").onclick = () => setView("daily");
+    bindList("fp");
     $("#fpSubmit").onclick = () => submitList("fp");
     $("#mainNav").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (!b) return; if (b.dataset.view === "line" && S.view === "line" && S.station) closeStation(); else setView(b.dataset.view); });
     initNav();

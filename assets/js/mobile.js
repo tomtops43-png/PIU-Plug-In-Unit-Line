@@ -60,11 +60,11 @@
   // ---------------- bottom tab bar + menu sheet ----------------
   const PRIMARY = ["pack", "line", "plan", "andon"];
   // new main menu: add its button to a .nav-group in #mainNav (index.html) and a short label here
-  const SHORT = { pack: "สแกนแพ็ค", line: "ไลน์ผลิต", plan: "แผนผลิต", ng: "NG / ซ่อม", andon: "Andon", dash: "Dashboard", history: "วิเคราะห์", report: "รายงาน", docs: "เอกสาร", skill: "Skill Matrix", exam: "ข้อสอบ", practice: "ซ้อมประกอบ", team: "พนักงาน" };
+  const SHORT = { pack: "สแกนแพ็ค", line: "ไลน์ผลิต", daily: "Daily Check", plan: "แผนผลิต", ng: "NG / ซ่อม", andon: "Andon", dash: "Dashboard", history: "วิเคราะห์", report: "รายงาน", docs: "เอกสาร", skill: "Skill Matrix", exam: "ข้อสอบ", practice: "ซ้อมประกอบ", team: "พนักงาน" };
   // short tab-bar labels for the English / Chinese UI (Thai ones above are the source)
   const SHORT_I18N = {
-    en: { pack: "Pack", line: "Line", plan: "Plan", ng: "NG", andon: "Andon", dash: "Dashboard", history: "Analytics", report: "Report", docs: "Docs", skill: "Skills", exam: "Exams", practice: "Practice", team: "Staff" },
-    zh: { pack: "包装", line: "产线", plan: "计划", ng: "不良", andon: "安灯", dash: "看板", history: "分析", report: "报表", docs: "文件", skill: "技能", exam: "考试", practice: "练习", team: "员工" }
+    en: { pack: "Pack", line: "Line", daily: "Daily Check", plan: "Plan", ng: "NG", andon: "Andon", dash: "Dashboard", history: "Analytics", report: "Report", docs: "Docs", skill: "Skills", exam: "Exams", practice: "Practice", team: "Staff" },
+    zh: { pack: "包装", line: "产线", daily: "日常点检", plan: "计划", ng: "不良", andon: "安灯", dash: "看板", history: "分析", report: "报表", docs: "文件", skill: "技能", exam: "考试", practice: "练习", team: "员工" }
   };
   if (window.PIU_I18N && SHORT_I18N[PIU_I18N.lang]) Object.assign(SHORT, SHORT_I18N[PIU_I18N.lang]);
   const MENU_ICO = '<svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>';

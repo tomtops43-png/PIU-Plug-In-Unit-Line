@@ -19,6 +19,9 @@
  *              photos of each practical exam are saved in the Drive folder EXAM_FOLDER_ID (created if missing)
  * Assembly practice: GET ?action=practice&from=&to= ; POST kind practice -> sheet PracticeLog (created on first save),
  *              photos in the Drive folder PRACTICE_FOLDER_ID (created if missing)
+ * Daily check   : GET ?action=dailymonth&month=yyyy-MM (checks, confirmers, guide pictures); POST kind daily -> DailyCheck,
+ *              dailyconf (second person confirms) -> DailyConfirm, dailyimg (guide picture of an item) -> DailyImage.
+ *              Both sheets are created on first save; photos in the Drive folder DAILY_FOLDER_ID (created if missing)
  * Who works at each station: GET ?action=staff&from=&to= ; POST kind staff -> sheet StationStaff (created on first save); status has today's staffLog
  */
 
@@ -30,7 +33,11 @@ var SHEETS = {
   Users:        ['EmpID', 'Name', 'Role', 'Active', 'Stations', 'TrainedDate', 'PinHash', 'Position', 'Dept', 'Perms'],
   // permissions per role, set by ADMIN on the web (page พนักงาน > ตั้งค่าสิทธิ์). Perms = comma list of keys, '-' = none. No row = defaults (PERM_DEFAULT).
   RolePerm:     ['Role', 'Perms', 'By', 'UpdatedAt'],
-  DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId'],
+  DailyCheck:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Result', 'Remark', 'ClientId', 'Photo'],
+  // the second person who confirms a daily check (ผู้ตรวจยืนยัน). CheckId = ClientId of the check in DailyCheck
+  DailyConfirm: ['Timestamp', 'Date', 'Shift', 'CheckId', 'EmpID', 'Name', 'Note', 'ClientId'],
+  // guide picture of a daily check item; latest row per Step wins, Url blank = removed
+  DailyImage:   ['Timestamp', 'Step', 'Url', 'EmpID', 'Name', 'ClientId'],
   FirstPiece:   ['Timestamp', 'Date', 'Time', 'Shift', 'Model', 'Station', 'Serial', 'EmpID', 'Name', 'Step', 'Item', 'Value', 'Min', 'Max', 'Unit', 'Result', 'Remark', 'Overall', 'ClientId'],
   Traceability: ['Timestamp', 'Date', 'Time', 'Shift', 'Serial', 'Model', 'Station', 'Result', 'EmpID', 'Name', 'Remark', 'Warning', 'ClientId', 'Qty'],
   NGLog:        ['Timestamp', 'Date', 'Time', 'Serial', 'Model', 'Station', 'Defect', 'Cause', 'Action', 'Result', 'EmpID', 'Name', 'ClientId'],
@@ -85,6 +92,7 @@ function doGet(e) {
       case 'examresults': return json_(examResults_(p.empId, p.skill));
       case 'examqueue': return json_(examQueue_());
       case 'practice':  return json_(practiceList_(p.from, p.to));
+      case 'dailymonth': return json_(dailyMonth_(p.month));
       case 'staff':     return json_({ ok: true, log: staffLog_(p.from, p.to) });
       default:          return json_({ ok: false, error: 'Unknown action' });
     }
@@ -105,13 +113,15 @@ function doPost(e) {
     lock.waitLock(20000);
     var kind = body.kind;
     var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master',
-                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult', roleperm: 'RolePerm', practice: 'PracticeLog', staff: 'StationStaff' };
+                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult', roleperm: 'RolePerm', practice: 'PracticeLog', staff: 'StationStaff',
+                   dailyconf: 'DailyConfirm', dailyimg: 'DailyImage' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
-    if (kind === 'practice' || kind === 'staff') logSheet_(target);
+    if (kind === 'practice' || kind === 'staff' || kind === 'dailyconf' || kind === 'dailyimg') logSheet_(target);
     if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && kind !== 'examedit' && kind !== 'roleperm' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_,
-                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_, roleperm: saveRolePerm_, practice: savePractice_, staff: saveStaff_ };
+                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_, roleperm: saveRolePerm_, practice: savePractice_, staff: saveStaff_,
+                 dailyconf: saveDailyConfirm_, dailyimg: saveDailyImage_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -421,22 +431,78 @@ function modelPackQty_(model) {
 }
 function qtyOf_(v) { var n = Math.floor(Number(v)); return n >= 1 && n <= 999 ? n : 1; }
 
+// a night check made after midnight belongs to the day the shift started, like the paper form
+function dailyDate_(t, shift) {
+  if (shift !== 'N' || t.time >= '08:00') return t.date;
+  return when_(new Date(new Date(t.date + 'T12:00:00+07:00').getTime() - 86400000).toISOString()).date;
+}
 function saveDaily_(body) {
   var d = body.data || {};
   var user = requireUser_(d.empId);
+  var shift = str_(d.shift);
+  if (shift !== 'D' && shift !== 'N') throw new Error('กะไม่ถูกต้อง');
   var master = rows_('Master').filter(function (r) { return String(r.Type).toUpperCase() === 'DAILY' && String(r.Active || 'Y').toUpperCase() !== 'N'; });
   var items = d.items || [];
   if (!items.length) throw new Error('ไม่มีรายการตรวจ');
-  var t = when_(body.createdAt);
+  var t = when_(body.createdAt), date = dailyDate_(t, shift);
   var out = items.map(function (x) {
     var m = master.filter(function (r) { return str_(r.Step) === str_(x.step); })[0];
     var result = m ? evaluate_(m, x.value) : (x.value === 'NG' ? 'NG' : x.value === 'OK' ? 'OK' : '');
-    if (result === 'NG' && !String(x.remark || '').trim()) throw new Error('ข้อ ' + x.step + ' NG ต้องระบุอาการ');
-    return [t.iso, t.date, t.time, str_(d.shift), str_(d.model), user.empId, user.name, str_(x.step), m ? str_(m.Item) : str_(x.item), str_(x.value), result, str_(x.remark), body.clientId];
+    if (result === 'NG' && !String(x.remark || '').trim()) throw new Error('ข้อ ' + x.step + ' ผิดปกติ ต้องระบุอาการ');
+    return [t.iso, date, t.time, shift, str_(d.model), user.empId, user.name, str_(x.step), m ? str_(m.Item) : str_(x.item), str_(x.value), result, str_(x.remark).slice(0, 500), body.clientId, ''];
   });
+  // photos go to Drive only after every item has been accepted
+  items.forEach(function (x, i) {
+    if (/^data:image\//.test(String(x.photo || ''))) out[i][13] = saveExamPhoto_(x.photo, 'DAILY_' + date + '_' + shift + '_' + str_(x.step) + '.jpg', dailyFolder_());
+  });
+  ensureCol_(sheet_('DailyCheck'), 'Photo');
   append_('DailyCheck', out);
   var ng = out.filter(function (r) { return r[10] === 'NG'; }).length;
-  return { ok: true, overall: ng ? 'NG' : 'OK', ng: ng, warnings: [] };
+  return { ok: true, overall: ng ? 'NG' : 'OK', ng: ng, date: date, warnings: [] };
+}
+function dailyFolder_() {
+  var props = PropertiesService.getScriptProperties(), id = props.getProperty('DAILY_FOLDER_ID');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* folder deleted: make a new one */ } }
+  var f = DriveApp.createFolder('PIU Daily Check (รูป Daily Check)');
+  props.setProperty('DAILY_FOLDER_ID', f.getId());
+  return f;
+}
+function saveDailyConfirm_(body) {
+  var d = body.data || {}, by = requireUser_(d.empId), t = when_(body.createdAt), id = str_(d.checkId);
+  var c = id && rows_('DailyCheck').filter(function (r) { return str_(r.ClientId) === id; })[0];
+  if (!c) throw new Error('ไม่พบใบตรวจนี้');
+  if (str_(c.EmpID) === by.empId) throw new Error('ผู้ตรวจยืนยันต้องเป็นคนละคนกับผู้ตรวจสอบ');
+  if (rows_('DailyConfirm').some(function (r) { return str_(r.CheckId) === id; })) return { ok: true, duplicate: true, warnings: [] };
+  var sh = sheet_('DailyConfirm'), row = [t.iso, fmtDate_(c.Date), str_(c.Shift), id, by.empId, by.name, str_(d.note).slice(0, 500), body.clientId];
+  sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+  return { ok: true, warnings: [] };
+}
+function saveDailyImage_(body) {
+  var d = body.data || {}, by = requireUser_(d.empId), t = when_(body.createdAt), step = str_(d.step), url = '';
+  if (!step) throw new Error('ไม่มีข้อที่จะใส่รูป');
+  if (d.photo) {
+    url = saveExamPhoto_(d.photo, 'GUIDE_' + step + '_' + t.iso.replace(/\D/g, '') + '.jpg', dailyFolder_());
+    if (!url) throw new Error('เปิดรูปไม่ได้');
+  }
+  var sh = sheet_('DailyImage'), row = [t.iso, step, url, by.empId, by.name, body.clientId];
+  sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+  return { ok: true, warnings: [], url: url };
+}
+/** One month of daily checks: the latest check of each date + shift, who confirmed it, and the guide pictures. */
+function dailyMonth_(month) {
+  month = /^\d{4}-\d{2}$/.test(String(month || '')) ? String(month) : now_().date.slice(0, 7);
+  var ss = SpreadsheetApp.getActive(), by = {}, conf = {}, images = {};
+  rows_('DailyCheck').forEach(function (r) {
+    var date = fmtDate_(r.Date); if (date.slice(0, 7) !== month) return;
+    var k = date + '|' + str_(r.Shift), id = str_(r.ClientId), c = by[k];
+    if (!c || c.id !== id) c = by[k] = { id: id, date: date, shift: str_(r.Shift), time: fmtTime_(r.Time), empId: str_(r.EmpID), name: str_(r.Name), items: [] };
+    c.items.push({ step: str_(r.Step), item: str_(r.Item), value: str_(r.Value), result: str_(r.Result), remark: str_(r.Remark), photo: str_(r.Photo) });
+  });
+  if (ss.getSheetByName('DailyConfirm')) rows_('DailyConfirm').forEach(function (r) {
+    conf[str_(r.CheckId)] = { empId: str_(r.EmpID), name: str_(r.Name), ts: str_(r.Timestamp), note: str_(r.Note) };
+  });
+  if (ss.getSheetByName('DailyImage')) rows_('DailyImage').forEach(function (r) { images[str_(r.Step)] = str_(r.Url); });
+  return { ok: true, month: month, images: images, checks: Object.keys(by).sort().map(function (k) { by[k].confirm = conf[by[k].id] || null; return by[k]; }) };
 }
 
 function saveFp_(body) {
@@ -587,15 +653,19 @@ var ROLES = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var ALL4 = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var PERM_DEFAULT = {
   m_dash: ALL4, m_pack: ALL4, m_line: ALL4, m_plan: ALL4, m_ng: ALL4, m_andon: ALL4, m_history: ALL4, m_report: ['LEADER', 'QC', 'ADMIN'],
-  m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_practice: ALL4, m_team: ALL4,
+  m_daily: ALL4, m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_practice: ALL4, m_team: ALL4,
   trace: ALL4, daily: ALL4, andon_open: ALL4, andon_close: ALL4,
   fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], staff: ['LEADER', 'QC', 'ADMIN'],
+  dailyconf: ['LEADER', 'QC', 'ADMIN'], dailyimg: ['LEADER', 'ADMIN'],
   exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], skillreq: ['LEADER', 'ADMIN'], examedit: ['ADMIN'], exambank: ['ADMIN'], practice: ['LEADER', 'QC', 'ADMIN'],
   user: ['ADMIN'], model: ['ADMIN'], settings: ['ADMIN']
 };
 var PERM_KEYS = Object.keys(PERM_DEFAULT);
+// keys added after ADMIN had already saved a role: a RolePerm row older than this does not know them yet, so they follow PERM_DEFAULT
+// until the role is saved again
+var PERM_SINCE = { m_daily: '2026-12-23T11:00:00', dailyconf: '2026-12-23T11:00:00', dailyimg: '2026-12-23T11:00:00' };
 var PERM_TH = { trace: 'สแกนแพ็ค / สแกน Serial', daily: 'Daily Check', andon_open: 'เรียก Andon', andon_close: 'ปิด Andon', fp: 'บันทึก First Piece',
-  ng: 'บันทึก NG / ซ่อม', plan: 'ตั้งแผนผลิต', staff: 'ระบุคนประจำสถานี', exam: 'คุมสอบ / บันทึกผลสอบ', examq: 'จัดคิวสอบปฏิบัติ', skillreq: 'ตั้งทักษะที่ต้องสอบ',
+  ng: 'บันทึก NG / ซ่อม', plan: 'ตั้งแผนผลิต', staff: 'ระบุคนประจำสถานี', dailyconf: 'ยืนยัน Daily Check', dailyimg: 'ใส่รูปตัวอย่าง Daily Check', exam: 'คุมสอบ / บันทึกผลสอบ', examq: 'จัดคิวสอบปฏิบัติ', skillreq: 'ตั้งทักษะที่ต้องสอบ',
   examedit: 'แก้ไขผลสอบย้อนหลัง', exambank: 'นำเข้าคลังข้อสอบ', practice: 'บันทึกการซ้อมประกอบ', user: 'เพิ่ม / แก้ไขพนักงาน', model: 'ผูกบาร์โค้ดรุ่น', settings: 'ตั้งค่าระบบ', roleperm: 'ตั้งค่าสิทธิ์ Role' };
 /** '' -> null (follow the role); '-' -> []; else the known keys in the list. */
 function parsePerms_(v) {
@@ -608,7 +678,12 @@ function rolePermMap_() {
   var m = {};
   var sh = SpreadsheetApp.getActive().getSheetByName('RolePerm');
   if (!sh) return m;
-  rows_('RolePerm').forEach(function (r) { var role = normRole_(r.Role); if (str_(r.Role) && role !== 'ADMIN') m[role] = str_(r.Perms) || '-'; });
+  rows_('RolePerm').forEach(function (r) { var role = normRole_(r.Role); 
+    if (!str_(r.Role) || role === 'ADMIN') return;
+    var list = parsePerms_(str_(r.Perms) || '-') || [], at = r.UpdatedAt instanceof Date ? when_(r.UpdatedAt).iso : str_(r.UpdatedAt);
+    Object.keys(PERM_SINCE).forEach(function (k) { if (at < PERM_SINCE[k] && PERM_DEFAULT[k].indexOf(role) >= 0 && list.indexOf(k) < 0) list.push(k); });
+    m[role] = permStr_(list);
+  });
   return m;
 }
 function rolePerms_(role, map) {

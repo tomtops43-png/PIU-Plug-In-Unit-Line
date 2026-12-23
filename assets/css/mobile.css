@@ -102,6 +102,7 @@
     background: color-mix(in srgb, var(--panel-solid) 88%, transparent); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
     border-top: 1px solid var(--line); box-shadow: 0 -10px 30px -18px rgba(15, 30, 60, .35);
   }
+  .form-foot { bottom: calc(72px + env(safe-area-inset-bottom)); } /* save bar stays above the tab bar */
   body.gated .tabbar, body.kiosk .tabbar { display: none; }
   .tabbar button {
     display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 54px; padding: 4px 2px; border: 0; border-radius: 14px;
