@@ -126,7 +126,7 @@
       ["m_docs", "เอกสาร", ALL4], ["m_skill", "Skill Matrix", ALL4], ["m_exam", "ข้อสอบ", ALL4], ["m_practice", "ซ้อมประกอบ", ALL4], ["m_team", "พนักงาน", ALL4]] },
     { key: "work", th: "บันทึกงานในไลน์", items: [
       ["trace", "สแกนแพ็ค / สแกน Serial", ALL4], ["daily", "Daily Check", ALL4], ["andon_open", "เรียก Andon", ALL4], ["andon_close", "ปิด Andon", ALL4],
-      ["fp", "บันทึก First Piece", ["QC", "LEADER", "ADMIN"]], ["ng", "บันทึก NG / ซ่อม", ["LEADER", "QC", "ADMIN"]], ["plan", "ตั้งแผนผลิต", ["LEADER", "ADMIN"]]] },
+      ["fp", "บันทึก First Piece", ["QC", "LEADER", "ADMIN"]], ["ng", "บันทึก NG / ซ่อม", ["LEADER", "QC", "ADMIN"]], ["plan", "ตั้งแผนผลิต", ["LEADER", "ADMIN"]], ["staff", "ระบุคนประจำสถานี", ["LEADER", "QC", "ADMIN"]]] },
     { key: "exam", th: "ข้อสอบ / ทักษะ", items: [
       ["exam", "คุมสอบ / บันทึกผลสอบ", ["LEADER", "QC", "ADMIN"]], ["examq", "จัดคิวสอบปฏิบัติ", ["LEADER", "QC", "ADMIN"]],
       ["skillreq", "ตั้งทักษะที่ต้องสอบ", ["LEADER", "ADMIN"]], ["examedit", "แก้ไขผลสอบย้อนหลัง", ["ADMIN"]], ["exambank", "นำเข้าคลังข้อสอบ", ["ADMIN"]],
@@ -519,6 +519,7 @@
     examResults: (empId, skill) => read("examresults", { empId: empId || "", skill: skill || "" }, "examresults." + (empId || "") + "." + (skill || "")),
     examQueue: () => read("examqueue", {}, "examqueue"),
     practice: (from, to) => read("practice", { from, to }, "practice"),
+    staff: (from, to) => read("staff", { from, to }, "staff"),
     // ADMIN: key for a TV screen link (read-only, today only); revoke = every older TV link stops
     tvKey: (revoke) => httpGet({ action: "tvkey", revoke: revoke ? "1" : "" }),
     ping: () => isDemo() ? Promise.resolve({ ok: true, demo: true }) : httpGet({ action: "ping" }),
