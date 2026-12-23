@@ -10,7 +10,7 @@
     models: CFG.MODELS.slice(), stations: CFG.STATIONS.slice(),
     user: API.normUser(LS.get("piu.user", null)),
     model: LS.get("piu.model", CFG.MODELS[0].code),
-    station: null, tab: "ows", lang: LS.get("piu.lang", (window.PIU_I18N && PIU_I18N.docLang) || "TH"),
+    station: null,
     shift: null, status: null,
     fp: {}, scanRes: "OK",
     view: "line", ngFilter: "open", docLang: "", docType: "", report: null
@@ -262,8 +262,8 @@
     $("#stModel").textContent = S.model + (info.desc ? " · " + info.desc : "");
     $("#goPackBtn").hidden = code !== API.PACK_ST || !viewOk("pack");
     S.fp = {};
-    renderSkillWarn(); renderOws(); renderStationDocs(); renderFp(); renderStationDots();
-    setTab(S.tab);
+    $("#fpBox").open = false;
+    renderSkillWarn(); renderFp(); renderStationDots();
     window.scrollTo({ top: 0, behavior: "smooth" });
     history.replaceState(null, "", "#" + encodeURIComponent(S.model) + "/" + code);
   }
@@ -279,23 +279,12 @@
     const n = S.stations[(i + d + S.stations.length) % S.stations.length];
     openStation(n.code);
   }
-  function setTab(tab) {
-    S.tab = tab;
-    $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-    $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.dataset.panel === tab));
-  }
   function renderStationDots() {
     window.PIU_STAFF.renderStation(S.station);
     const x = stationState(S.station);
     $("#andonBtn").classList.toggle("on", !!x.st.andon);
     $("#andonBtnText").textContent = x.st.andon ? `ปิด Andon (${fmtMin(minutesSince(x.st.andon.date, x.st.andon.start))})` : "เรียก Andon";
-    $("#dotDaily").className = "tab-dot " + (x.dailyDone ? "ok" : "");
     $("#dotFp").className = "tab-dot " + (x.fp ? (x.fp.result === "OK" ? "ok" : "ng") : "");
-    const d = S.status && S.status.daily && S.status.daily[S.shift];
-    $("#dailyDone").hidden = !d;
-    $("#dailyOpen").textContent = d ? "ดูใบตรวจเช็ค" : "เปิดใบตรวจเช็ค";
-    if (d) $("#dailyDone").textContent = `${shiftName(S.shift)}: ตรวจแล้วเวลา ${d.time} โดย ${d.name || "-"}${d.ng ? ` · พบ NG ${d.ng} ข้อ` : ""}`;
-    $("#dailyDone").className = "banner " + (d && d.ng ? "ng" : "ok");
     $("#fpDone").hidden = !x.fp;
     if (x.fp) {
       $("#fpDone").textContent = `วันนี้ตรวจ First Piece แล้ว ${x.fp.time} โดย ${x.fp.name || "-"} · ผล ${x.fp.result}`;
@@ -303,60 +292,14 @@
     }
   }
 
-  // ---------- OWS ----------
-  function driveEmbed(url) {
-    if (!url) return "";
-    const m = url.match(/\/d\/([\w-]{20,})/) || url.match(/[?&]id=([\w-]{20,})/);
-    if (m && /google\.com/.test(url)) return "https://drive.google.com/file/d/" + m[1] + "/preview";
-    return url;
-  }
+  // ---------- document keys (page เอกสาร; the station page shows no documents) ----------
   function revNum(r) { const m = String(r || "").match(/(\d+)/); return m ? Number(m[1]) : -1; }
   // tolerant keys: "ksb100... " = "KSB100...", "ST1" / "ST.1" / "st 01" = "ST.01", "THA"/"ไทย" = "TH"
   const nModel = (v) => String(v == null ? "" : v).toUpperCase().replace(/\s+/g, "");
   const nStation = (v) => { const s = String(v == null ? "" : v).toUpperCase().replace(/\s+/g, ""); const m = s.match(/^ST\.?0*(\d+)$/) || s.match(/^0*(\d+)$/); return m ? "ST." + m[1].padStart(2, "0") : s; };
   const nLang = (v) => { const s = String(v == null ? "" : v).toUpperCase().trim(); return /^(TH|THA|THAI|ไทย)$/.test(s) ? "TH" : /^(EN|ENG|ENGLISH)$/.test(s) ? "EN" : s; };
   const anyOr = (v, n, want) => !String(v == null ? "" : v).trim() || String(v).trim() === "*" || n(v) === n(want);
-  const isOws = (d) => (String(d.docType || "OWS").toUpperCase().trim() || "OWS") === "OWS";
   const isActive = (d) => String(d.active || "").toUpperCase().trim() !== "N";
-  function findDoc(lang) {
-    const list = S.docs.filter((d) => isOws(d) && anyOr(d.model, nModel, S.model) && anyOr(d.station, nStation, S.station) && nLang(d.lang) === lang && d.url && isActive(d));
-    list.sort((a, b) => (revNum(b.rev) - revNum(a.rev)) || String(b.updatedAt).localeCompare(String(a.updatedAt)) || ((nStation(b.station) === S.station) - (nStation(a.station) === S.station)));
-    return list[0] || null;
-  }
-  // explains why no OWS was found, so the sheet can be fixed without guessing
-  function owsWhy(lang) {
-    if (API.isDemo()) return "โหมด DEMO: ยังไม่ได้ใส่ Web app URL ที่หน้าตั้งค่า (รูปเฟือง)";
-    if (!S.docs.length) return "ชีต DocIndex ที่เว็บได้รับมี 0 แถว: รัน syncDocIndex ใน Apps Script แล้วกด \"โหลดข้อมูลใหม่\"";
-    const ows = S.docs.filter(isOws);
-    const byModel = ows.filter((d) => anyOr(d.model, nModel, S.model));
-    if (!byModel.length) {
-      const models = [...new Set(ows.map((d) => d.model))].slice(0, 6).join(", ");
-      return `DocIndex มี ${S.docs.length} แถว แต่ไม่มีรุ่น ${S.model} (รุ่นที่พบ: ${models || "-"}) ตรวจว่าชื่อรุ่นในชื่อไฟล์ตรงกับรหัสรุ่นในเว็บ`;
-    }
-    const bySt = byModel.filter((d) => anyOr(d.station, nStation, S.station));
-    if (!bySt.length) return `รุ่นนี้มี ${byModel.length} แถว แต่ไม่มีสถานี ${S.station} (พบ: ${[...new Set(byModel.map((d) => d.station))].join(", ")})`;
-    const byLang = bySt.filter((d) => nLang(d.lang) === lang);
-    if (!byLang.length) return `สถานีนี้ไม่มีภาษา ${lang} (พบ: ${[...new Set(bySt.map((d) => d.lang))].join(", ")})`;
-    if (!byLang.some((d) => d.url)) return "แถวที่ตรงกันไม่มี Url";
-    return "แถวที่ตรงกันถูกตั้ง Active = N ทั้งหมด";
-  }
-  function renderOws() {
-    $$("#langSeg button").forEach((b) => b.classList.toggle("active", b.dataset.lang === S.lang));
-    const doc = findDoc(S.lang);
-    const f = $("#owsFrame");
-    if (doc) {
-      const src = driveEmbed(doc.url);
-      if (f.dataset.src !== src) { f.src = src; f.dataset.src = src; }
-      f.hidden = false; $("#owsEmpty").hidden = true;
-      $("#owsMeta").textContent = [doc.docNo, doc.rev, doc.updatedAt && ("อัปเดต " + String(doc.updatedAt).slice(0, 10))].filter(Boolean).join(" · ");
-      $("#owsOpen").href = doc.url; $("#owsOpen").hidden = false;
-    } else {
-      f.removeAttribute("src"); f.dataset.src = ""; f.hidden = true; $("#owsEmpty").hidden = false;
-      $("#owsMeta").textContent = S.lang === "TH" ? "OWS ภาษาไทย" : "OWS English";
-      $("#owsOpen").hidden = true;
-      $("#owsWhy").textContent = owsWhy(S.lang);
-    }
-  }
 
   // ---------- first piece check list (the daily check has its own page: daily.js) ----------
   function ckRow(kind, it, i) {
@@ -1260,12 +1203,6 @@
       `<section class="doc-sec"><h4>${esc(docLabel(t).th)} <span class="en">${esc(docLabel(t).en)}</span><em>${groups[t].length}</em></h4><div class="doc-grid">${groups[t].map(docCard).join("")}</div></section>`).join("");
   }
   const usable = (d) => d.url && isActive(d) && anyOr(d.model, nModel, S.model);
-  function renderStationDocs() {
-    const list = latestDocs(S.docs.filter((d) => usable(d) && docTypeOf(d) !== "OWS" && anyOr(d.station, nStation, S.station)));
-    $("#stDocCount").hidden = !list.length; $("#stDocCount").textContent = list.length;
-    $("#stDocGrid").innerHTML = list.length ? docSections(list)
-      : `<div class="empty">ยังไม่มีเอกสารอื่นสำหรับ ${esc(S.model)} / ${esc(S.station)}<br>อัปโหลดไฟล์ไป Google Drive แล้วรัน syncDocIndex (ดูคู่มือ)</div>`;
-  }
   function renderDocs() {
     const q = ($("#docSearch").value || "").trim().toLowerCase();
     const all = latestDocs(S.docs.filter(usable));
@@ -1643,10 +1580,7 @@
     $("#backBtn").onclick = closeStation;
     $("#prevSt").onclick = () => stepStation(-1);
     $("#nextSt").onclick = () => stepStation(1);
-    $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); });
-    $("#langSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-lang]"); if (!b) return; S.lang = b.dataset.lang; LS.set("piu.lang", S.lang); renderOws(); });
-    $("#owsReload").addEventListener("click", async () => { await loadBootstrap(); renderOws(); toast(`DocIndex ${S.docs.length} แถว`, S.docs.length ? "ok" : "warn"); });
-    $("#dailyOpen").onclick = () => setView("daily");
+
     bindList("fp");
     $("#fpSubmit").onclick = () => submitList("fp");
     $("#mainNav").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (!b) return; if (b.dataset.view === "line" && S.view === "line" && S.station) closeStation(); else setView(b.dataset.view); });

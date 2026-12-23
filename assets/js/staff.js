@@ -55,8 +55,7 @@
     const n = stations().filter((s) => current(s)).length;
     $("#staffCount").textContent = n + "/" + stations().length;
     $("#staffCount").className = "chip " + (n === stations().length ? "ok" : "warn");
-    const u = A().S.user;
-    $("#staffHistBtn").hidden = !u || !(API.can(u, "staff") || API.can(u, "m_history"));
+    $("#staffHistBtn").hidden = !canHist();
   }
   function renderStation(station) {
     const ps = periods(todayLog(), API.ymd(), station), e = ps[ps.length - 1];
@@ -69,6 +68,31 @@
         </div>
         <button type="button" class="btn ${on ? "btn-ghost" : "btn-primary"}" id="stStaffBtn">${on ? "เปลี่ยนคน" : "เลือกคน"}</button></div>`;
     $("#stStaffBtn").onclick = () => open(station);
+    drawPast(station);
+  }
+  // the last 14 days of this station; one request serves all stations, so prev / next does not load again
+  const PAST = { log: null, at: 0, busy: false, failed: "" };
+  const canHist = () => { const u = A().S.user; return !!u && (API.can(u, "staff") || API.can(u, "m_history")); };
+  async function drawPast(station) {
+    $("#stHist").hidden = !canHist();
+    if (!canHist()) return;
+    $("#stHistAll").onclick = () => openHist(station);
+    const today = API.ymd(), d = new Date(); d.setDate(d.getDate() - 14);
+    const box = $("#stHistRows");
+    if (Date.now() - PAST.at > 10 * 60000 && !PAST.busy) {
+      PAST.busy = true;
+      if (!PAST.log) box.innerHTML = `<div class="empty">กำลังโหลด…</div>`;
+      try { PAST.log = (await API.staff(API.ymd(d), today)).log || []; PAST.failed = ""; PAST.at = Date.now(); }
+      catch (e) { PAST.failed = /Unknown action/.test(e.message) ? OLD_GS : e.message; }
+      PAST.busy = false;
+      station = A().S.station; if (!station) return; // the person may have moved on while it loaded
+    }
+    if (PAST.busy) return;
+    // today comes from the live status (and the offline queue), older days from the request
+    const log = (PAST.log || []).filter((e) => e.date < today).concat(todayLog());
+    const rows = [...new Set(log.map((e) => e.date))].sort().reverse().flatMap((date) => periods(log, date, station).filter((p) => p.people.length));
+    box.innerHTML = (PAST.failed ? `<div class="banner warn">โหลดประวัติไม่ได้: ${esc(PAST.failed)}</div>` : "") +
+      (rows.map((p) => rowHtml(p, p.date)).join("") || (PAST.failed ? "" : `<div class="empty">ยังไม่มีประวัติใน 14 วันที่ผ่านมา</div>`));
   }
 
   // ------------------------------------------------------------ choose people
@@ -177,6 +201,8 @@
     return out;
   }
   const until = (p) => p.to || (p.date === API.ymd() ? "ปัจจุบัน" : "จบวัน");
+  const rowHtml = (p, label) => `<div class="sth-row"><b class="mono">${esc(label)}</b><div><div class="sth-who" translate="no">${p.people.map((x) => `<span>${esc(x.name)} <i class="mono">${esc(x.empId)}</i></span>`).join("")}</div>
+        <div class="muted small">ผู้บันทึก <span translate="no">${esc(p.by)}</span> · บันทึกเมื่อ ${esc(p.ts.slice(11, 16))}</div></div><span class="sth-time">${esc(p.from)}–${esc(until(p))}</span></div>`;
   function drawHist() {
     $$("#sthSt button").forEach((b) => b.classList.toggle("on", b.dataset.v === H.st));
     if (!H.log) return;
@@ -184,8 +210,7 @@
     $("#sthCsv").disabled = !rows.length;
     $("#sthRows").innerHTML = rows.map((p) => {
       const head = p.date !== day ? `<h3 class="sth-day mono">${esc(day = p.date)}</h3>` : "";
-      return `${head}<div class="sth-row"><b class="mono">${esc(p.station)}</b><div><div class="sth-who" translate="no">${p.people.map((x) => `<span>${esc(x.name)} <i class="mono">${esc(x.empId)}</i></span>`).join("")}</div>
-        <div class="muted small">ผู้บันทึก <span translate="no">${esc(p.by)}</span> · บันทึกเมื่อ ${esc(p.ts.slice(11, 16))}</div></div><span class="sth-time">${esc(p.from)}–${esc(until(p))}</span></div>`;
+      return head + rowHtml(p, p.station);
     }).join("") || `<div class="empty">ไม่พบบันทึกคนประจำสถานีตามเงื่อนไขนี้</div>`;
   }
   function csv() {

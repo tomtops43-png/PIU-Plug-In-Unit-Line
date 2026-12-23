@@ -272,24 +272,10 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
 .station-title > div:last-child { min-width: 0; }
 #stModel { overflow-wrap: anywhere; }
 .station-nav { display: flex; gap: 8px; }
-.tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 16px; scrollbar-width: none; }
-.tabs button {
-  position: relative; display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 20px; border-radius: 14px;
-  border: 1px solid var(--line-strong); background: var(--panel); color: var(--muted); font: 600 16px var(--font); cursor: pointer; white-space: nowrap;
-}
-.tabs button.active { color: var(--text); border-color: var(--accent); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, transparent), var(--panel)); }
 .tab-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--idle); }
 .tab-dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .tab-dot.ng { background: var(--ng); }
-.tab-panel { display: none; animation: fadeUp .25s ease; }
-.tab-panel.active { display: block; }
 
-.ows-card { padding: 12px; }
-.ows-meta { font: 600 13px var(--mono); color: var(--muted); flex: 1; text-align: center; }
-.ows-frame { position: relative; height: calc(100vh - 290px); min-height: 460px; border-radius: 14px; overflow: hidden; background: var(--panel-2); border: 1px solid var(--line); }
-.ows-frame iframe { width: 100%; height: 100%; border: 0; background: #fff; }
-.ows-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 8px; padding: 20px; }
-.ows-empty .ico { margin: 0 auto; }
 
 .checklist { display: grid; gap: 10px; }
 .ck-group { font: 700 13px var(--mono); color: var(--accent); letter-spacing: .1em; margin: 8px 0 0; }
@@ -1352,3 +1338,10 @@ textarea.ux-in { height: auto; min-height: 84px; padding-top: 12px; resize: vert
   .dy-tbl th, .dy-tbl td { min-width: 44px; height: 44px; }
   .dy-tbl tr > th:first-child { min-width: 150px; max-width: 150px; font-size: 12px; line-height: 1.35; }
 }
+#stHistRows .sth-row { grid-template-columns: 92px minmax(0, 1fr) auto; }
+#stHistRows .sth-row > b { font-size: 13px; }
+.fp-box summary { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 17px; font-weight: 700; cursor: pointer; list-style: none; }
+.fp-box summary::-webkit-details-marker { display: none; }
+.fp-box .chev { margin-left: auto; transition: transform .2s; }
+.fp-box[open] .chev { transform: rotate(180deg); }
+.fp-box #fpSerial { width: 100%; margin: 12px 0; }

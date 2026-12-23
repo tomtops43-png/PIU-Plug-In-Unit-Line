@@ -17,11 +17,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <script src="assets/js/i18n-dict.js?v=50"></script>
-  <script src="assets/js/i18n.js?v=50"></script>
-  <link rel="stylesheet" href="assets/css/app.css?v=50">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=50">
-  <link rel="stylesheet" href="assets/css/dashboard.css?v=50">
+  <script src="assets/js/i18n-dict.js?v=51"></script>
+  <script src="assets/js/i18n.js?v=51"></script>
+  <link rel="stylesheet" href="assets/css/app.css?v=51">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=51">
+  <link rel="stylesheet" href="assets/css/dashboard.css?v=51">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -225,7 +225,7 @@
       <div class="line-head">
         <div>
           <h1>ภาพรวมไลน์ประกอบ <span class="en">Line overview</span></h1>
-          <p class="muted">แตะสถานีเพื่อเปิด OWS, ใบตรวจเช็คประจำวัน, First Piece และสแกน Serial</p>
+          <p class="muted">แตะสถานีเพื่อเลือกคนประจำสถานี ดูประวัติ และบันทึก First Piece</p>
         </div>
         <div class="model-switch" id="modelSwitch" role="tablist" aria-label="เลือกรุ่น"></div>
       </div>
@@ -293,68 +293,22 @@
       </div>
 
       <div class="card stf-card" id="stStaff"></div>
-
-      <nav class="tabs" id="tabs">
-        <button data-tab="ows" class="active"><svg viewBox="0 0 24 24" class="ico"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>OWS</button>
-        <button data-tab="daily"><svg viewBox="0 0 24 24" class="ico"><path d="M9 11l2 2 4-4"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg>Daily Check<span class="tab-dot" id="dotDaily"></span></button>
-        <button data-tab="fp"><svg viewBox="0 0 24 24" class="ico"><path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z"/></svg>First Piece<span class="tab-dot" id="dotFp"></span></button>
-        <button data-tab="docs"><svg viewBox="0 0 24 24" class="ico"><path d="M3 7h6l2 2h10v10H3z"/></svg>เอกสาร<span class="nav-badge" id="stDocCount" hidden></span></button>
-      </nav>
-
-      <!-- STATION DOCS -->
-      <div class="tab-panel" data-panel="docs">
-        <div class="card"><div class="card-head"><h3>เอกสารของสถานีนี้ <span class="en">Station documents</span></h3></div>
-          <div id="stDocGrid" class="doc-sections"></div>
-        </div>
+      <div class="card stf-card" id="stHist" hidden>
+        <div class="card-head"><h3>ประวัติคนประจำสถานี</h3><button type="button" class="btn btn-ghost" id="stHistAll">ค้นหาย้อนหลัง</button></div>
+        <div id="stHistRows"></div>
       </div>
 
-      <!-- OWS -->
-      <div class="tab-panel active" data-panel="ows">
-        <div class="card ows-card">
-          <div class="card-head">
-            <div class="seg" id="langSeg"><button data-lang="TH" class="active">ไทย</button><button data-lang="EN">English</button></div>
-            <div class="ows-meta" id="owsMeta">-</div>
-            <a class="btn btn-ghost" id="owsOpen" target="_blank" rel="noopener">เปิดแท็บใหม่</a>
-          </div>
-          <div class="ows-frame" id="owsFrameWrap">
-            <iframe id="owsFrame" title="OWS" allow="fullscreen"></iframe>
-            <div class="ows-empty" id="owsEmpty">
-              <svg viewBox="0 0 24 24" class="ico big"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>
-              <div>ยังไม่มีลิงก์ OWS สำหรับรุ่น/สถานีนี้</div>
-              <div class="muted">เพิ่มลิงก์ไฟล์จาก Google Drive ในชีต <b>DocIndex</b></div>
-              <div class="muted" id="owsWhy" style="font-size:13px;max-width:640px"></div>
-              <button class="btn btn-ghost" id="owsReload" type="button" style="margin:4px auto 0">โหลดข้อมูลใหม่</button>
-            </div>
-          </div>
+      <!-- FIRST PIECE: a form, not a document. This page is the only place to record it -->
+      <details class="card fp-box" id="fpBox">
+        <summary><svg viewBox="0 0 24 24" class="ico"><path d="M12 2l3 6 6 1-4.5 4.5L18 20l-6-3-6 3 1.5-6.5L3 9l6-1z"/></svg><span>บันทึก First Piece</span><span class="tab-dot" id="dotFp"></span><svg viewBox="0 0 24 24" class="ico chev"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <input id="fpSerial" class="input mono" placeholder="Serial ชิ้นงานแรก" autocomplete="off">
+        <div id="fpDone" class="banner ok" hidden></div>
+        <div id="fpList" class="checklist"></div>
+        <div class="form-foot">
+          <div class="progress"><span id="fpProg"></span></div>
+          <button class="btn btn-primary btn-lg" id="fpSubmit">บันทึก First Piece</button>
         </div>
-      </div>
-
-      <!-- DAILY -->
-      <div class="tab-panel" data-panel="daily">
-        <div class="card">
-          <div class="card-head"><h3>ใบตรวจเช็คประจำวัน <span class="en">Daily check sheet</span></h3></div>
-          <div id="dailyDone" class="banner ok" hidden></div>
-          <p class="muted">ตรวจครั้งเดียวต่อกะ ใช้ร่วมกันทั้งไลน์ ไม่ต้องตรวจแยกทีละสถานี</p>
-          <button class="btn btn-primary btn-lg" id="dailyOpen">เปิดใบตรวจเช็ค</button>
-        </div>
-      </div>
-
-      <!-- FIRST PIECE -->
-      <div class="tab-panel" data-panel="fp">
-        <div class="card">
-          <div class="card-head">
-            <h3>ตรวจชิ้นงานแรก <span class="en">First piece</span></h3>
-            <input id="fpSerial" class="input mono w-serial" placeholder="Serial ชิ้นงานแรก" autocomplete="off">
-          </div>
-          <div id="fpDone" class="banner ok" hidden></div>
-          <div id="fpList" class="checklist"></div>
-          <div class="form-foot">
-            <div class="progress"><span id="fpProg"></span></div>
-            <button class="btn btn-primary btn-lg" id="fpSubmit">บันทึก First Piece</button>
-          </div>
-        </div>
-      </div>
-
+      </details>
     </section>
 
     <!-- ============ PACK SCAN (one scanner at the end of the line) ============ -->
@@ -735,18 +689,18 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=50"></script>
-  <script src="assets/js/mobile.js?v=50"></script>
-  <script src="assets/js/ui-dialog.js?v=50"></script>
-  <script src="assets/js/api.js?v=50"></script>
-  <script src="assets/js/report-pdf.js?v=50"></script>
-  <script src="assets/js/staff.js?v=50"></script>
-  <script src="assets/js/app.js?v=50"></script>
-  <script src="assets/js/history.js?v=50"></script>
-  <script src="assets/js/dashboard.js?v=50"></script>
-  <script src="assets/js/exam.js?v=50"></script>
-  <script src="assets/js/practice.js?v=50"></script>
-  <script src="assets/js/daily.js?v=50"></script>
+  <script src="assets/js/config.js?v=51"></script>
+  <script src="assets/js/mobile.js?v=51"></script>
+  <script src="assets/js/ui-dialog.js?v=51"></script>
+  <script src="assets/js/api.js?v=51"></script>
+  <script src="assets/js/report-pdf.js?v=51"></script>
+  <script src="assets/js/staff.js?v=51"></script>
+  <script src="assets/js/app.js?v=51"></script>
+  <script src="assets/js/history.js?v=51"></script>
+  <script src="assets/js/dashboard.js?v=51"></script>
+  <script src="assets/js/exam.js?v=51"></script>
+  <script src="assets/js/practice.js?v=51"></script>
+  <script src="assets/js/daily.js?v=51"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

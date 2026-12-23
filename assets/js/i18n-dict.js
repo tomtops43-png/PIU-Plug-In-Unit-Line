@@ -1364,5 +1364,9 @@ window.PIU_I18N_DICT = {
   "ไม่พบใบตรวจนี้": ["Check sheet not found", "未找到该点检表"],
   "ผู้ตรวจยืนยันต้องเป็นคนละคนกับผู้ตรวจสอบ": ["The confirmer must not be the checker", "确认人不能与检查人相同"],
   "ไม่มีข้อที่จะใส่รูป": ["No item to add the picture to", "没有可添加图片的项目"],
-  "เปิดรูปไม่ได้": ["Cannot open the picture", "无法打开图片"]
+  "เปิดรูปไม่ได้": ["Cannot open the picture", "无法打开图片"],
+  "แตะสถานีเพื่อเลือกคนประจำสถานี ดูประวัติ และบันทึก": ["Tap a station to choose its staff, see the history and record", "点击工位可选择人员、查看记录并登记"],
+  "ค้นหาย้อนหลัง": ["Search history", "查询历史"],
+  "ยังไม่มีประวัติใน": ["No history in the last", "暂无记录，最近"],
+  "วันที่ผ่านมา": ["days", "天"]
 };
