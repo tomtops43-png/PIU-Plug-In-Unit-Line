@@ -216,7 +216,7 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
   position: relative; z-index: 1; border-radius: 16px; padding: 12px 12px 10px; cursor: pointer;
   background: var(--panel-solid); border: 1.5px solid var(--line-strong); color: var(--text); text-align: left;
   font-family: var(--font); transition: transform .15s, box-shadow .2s, border-color .2s;
-  min-height: 150px; min-width: 0; display: flex; flex-direction: column; gap: 6px;
+  min-height: 124px; min-width: 0; display: flex; flex-direction: column; gap: 6px;
 }
 .st-node:hover { transform: translateY(-3px); }
 .st-node::before { /* status light */
@@ -236,7 +236,6 @@ main { position: relative; z-index: 1; max-width: 1400px; margin: 0 auto; paddin
 .chip.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .chip.ng { color: var(--ng); background: var(--ng-soft); border-color: transparent; }
 .chip.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
-.st-hint { font-size: 11px; color: var(--muted); margin-top: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .lg { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 .lg-ok { background: var(--ok); } .lg-warn { background: var(--warn); } .lg-ng { background: var(--ng); } .lg-idle { background: var(--idle); }
@@ -551,8 +550,6 @@ body.gated .mainnav { display: none; }
   .st-name { font-size: 10.5px; min-height: 28px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .st-chips { flex-direction: column; gap: 3px; }
   .st-chips .chip { font-size: 10px; padding: 1px 4px; text-align: center; }
-  .st-hint { display: none; }
-  .st-pack .st-hint { display: block; font-size: 10px; white-space: normal; }
   .pack-count { font-size: 10px; }
   .pack-count b { font-size: 20px; display: block; }
   .io-tag { right: 4px; font-size: 9px; padding: 1px 5px; letter-spacing: .06em; }

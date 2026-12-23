@@ -142,21 +142,21 @@
     const nodes = S.stations.map((s, i) => {
       const info = stationInfo(s.code), x = stationState(s.code);
       if (x.ready) ready++;
-      const fpChip = x.fp ? `<span class="chip ${x.fp.result === "OK" ? "ok" : "ng"}">FP ${x.fp.result}</span>` : `<span class="chip">FP –</span>`;
-      const dChip = `<span class="chip ${x.dailyDone ? "ok" : ""}">Daily ${x.dailyDone ? "✓" : "–"}</span>`;
-      // scanning happens only once, at packing: cards show readiness, not per-station scan counts
+      // scanning happens only once, at packing: cards show who works there + the status light, no document chips (Daily / FP)
+      // and no per-station scan counts. Only a problem gets a chip
       // pack NG scans made before ST.08 existed are at ST.07: show them on the packing card
       const stOf = (c) => (S.status && S.status.stations && S.status.stations[c]) || {};
       const pack = s.code === API.PACK_ST;
       const ng = pack ? (x.st.ng || 0) + (stOf("ST.07").ng || 0) : s.code === "ST.07" ? 0 : (x.st.ng || 0);
+      const fpNg = !!x.fp && x.fp.result === "NG";
       return (pos, arr) => `<button class="st-node ${x.cls}${pack ? " st-pack" : ""}" data-station="${s.code}"${x.st.andon ? ` data-late-since="${esc(x.st.andon.date)}|${esc(x.st.andon.start)}"` : ""} style="${pos}">${arr}
           ${x.st.andon ? `<span class="andon-tag">🚨 ANDON</span>` : ""}
           ${i === 0 ? `<span class="io-tag">INPUT</span>` : ""}${i === S.stations.length - 1 ? `<span class="io-tag out">OUTPUT</span>` : ""}
           <div class="st-code">${s.code}</div>
           <div class="st-name">${esc(info.name)}</div>
           ${window.PIU_STAFF.nodeHtml(s.code)}
-          <div class="st-chips">${dChip}${fpChip}${ng ? `<span class="chip ng">NG ${ng}</span>` : ""}</div>
-          ${pack ? `<div class="pack-count"><b>${k0.scans || 0}</b> กล่อง · ${k0.output || 0} ชิ้น</div>` : `<div class="st-hint">แตะเพื่อดู OWS · Daily · FP</div>`}
+          ${ng || fpNg ? `<div class="st-chips">${fpNg ? `<span class="chip ng">FP NG</span>` : ""}${ng ? `<span class="chip ng">NG ${ng}</span>` : ""}</div>` : ""}
+          ${pack ? `<div class="pack-count"><b>${k0.scans || 0}</b> กล่อง · ${k0.output || 0} ชิ้น</div>` : ""}
         </button>`;
     });
     const half = Math.ceil(nodes.length / 2);
