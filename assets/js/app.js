@@ -154,6 +154,7 @@
           ${i === 0 ? `<span class="io-tag">INPUT</span>` : ""}${i === S.stations.length - 1 ? `<span class="io-tag out">OUTPUT</span>` : ""}
           <div class="st-code">${s.code}</div>
           <div class="st-name">${esc(info.name)}</div>
+          ${window.PIU_STAFF.nodeHtml(s.code)}
           <div class="st-chips">${dChip}${fpChip}${ng ? `<span class="chip ng">NG ${ng}</span>` : ""}</div>
           ${pack ? `<div class="pack-count"><b>${k0.scans || 0}</b> กล่อง · ${k0.output || 0} ชิ้น</div>` : `<div class="st-hint">แตะเพื่อดู OWS · Daily · FP</div>`}
         </button>`;
@@ -164,6 +165,7 @@
       ? f(`grid-row:1;grid-column:${half - i}`, i < half - 1 ? `<i class="flow-arr r" aria-hidden="true">◀</i>` : "")
       : f(`grid-row:3;grid-column:${i - half + 1}`, i > half ? `<i class="flow-arr r" aria-hidden="true">▶</i>` : "")).join("") +
       `<div class="u-walk" style="grid-row:2;grid-column:1/-1"><span>ทางเดิน · Walkway</span></div>`;
+    window.PIU_STAFF.renderBar();
     placeBelt();
     const k = (S.status && S.status.kpi) || {};
     $("#kpiIn").textContent = k.scans != null ? k.scans : (k.output || 0);
@@ -283,6 +285,7 @@
     $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.dataset.panel === tab));
   }
   function renderStationDots() {
+    window.PIU_STAFF.renderStation(S.station);
     const x = stationState(S.station);
     $("#andonBtn").classList.toggle("on", !!x.st.andon);
     $("#andonBtnText").textContent = x.st.andon ? `ปิด Andon (${fmtMin(minutesSince(x.st.andon.date, x.st.andon.start))})` : "เรียก Andon";
@@ -1075,13 +1078,15 @@
 
   // ---------- NG / REWORK ----------
   let ngCurrent = null, ngResult = "REPAIRED";
+  // who was at that station when the NG was recorded (staff.js)
+  const ngWho = (n) => { const w = window.PIU_STAFF.whoAt(n.station, n.time); return w ? `<div class="sub">คนประจำสถานี <span translate="no">${esc(w)}</span></div>` : ""; };
   function renderNg() {
     const all = (S.status && S.status.ngList) || [];
     const list = S.ngFilter === "open" ? all.filter((n) => !n.repair) : all;
     $("#ngCount").textContent = list.length + " รายการ";
     $("#ngList").innerHTML = list.length ? list.map((n, i) => {
       const r = n.repair; const badge = r ? (r.result === "REPAIRED" ? `<span class="badge ok">ซ่อมแล้ว</span>` : r.result === "SCRAP" ? `<span class="badge ng">Scrap</span>` : `<span class="badge q">Hold</span>`) : `<span class="badge ng">รอซ่อม</span>`;
-      return `<li class="clickable" data-ng="${all.indexOf(n)}"><span class="t">${esc(n.time)}</span><div><div class="s">${esc(n.serial)}</div><div class="sub">${esc(n.station)} · ${esc(n.remark || "-")}${r ? " → " + esc(r.action || r.defect) : ""}</div></div>${badge}</li>`;
+      return `<li class="clickable" data-ng="${all.indexOf(n)}"><span class="t">${esc(n.time)}</span><div><div class="s">${esc(n.serial)}</div><div class="sub">${esc(n.station)} · ${esc(n.remark || "-")}${r ? " → " + esc(r.action || r.defect) : ""}</div>${ngWho(n)}</div>${badge}</li>`;
     }).join("") : `<li class="empty">${S.ngFilter === "open" ? "ไม่มีงานรอซ่อม 👍" : "วันนี้ไม่มีงาน NG"}</li>`;
     pareto($("#pareto"), S.status && S.status.defects);
   }

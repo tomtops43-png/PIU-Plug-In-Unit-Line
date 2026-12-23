@@ -19,6 +19,7 @@
  *              photos of each practical exam are saved in the Drive folder EXAM_FOLDER_ID (created if missing)
  * Assembly practice: GET ?action=practice&from=&to= ; POST kind practice -> sheet PracticeLog (created on first save),
  *              photos in the Drive folder PRACTICE_FOLDER_ID (created if missing)
+ * Who works at each station: GET ?action=staff&from=&to= ; POST kind staff -> sheet StationStaff (created on first save); status has today's staffLog
  */
 
 var TZ = 'Asia/Bangkok';
@@ -46,7 +47,10 @@ var SHEETS = {
   SkillReq:     ['Timestamp', 'Scope', 'Key', 'Skills', 'By', 'ClientId'],
   // assembly practice (training evidence, not an exam): one row per employee; people who practised together share PracticeId + photos.
   // Date = day of the practice, Timestamp = when it was recorded
-  PracticeLog:  ['Timestamp', 'PracticeId', 'Date', 'EmpID', 'Name', 'Position', 'Model', 'Stations', 'Qty', 'TrainerID', 'TrainerName', 'Note', 'Photos', 'ById', 'ByName', 'ClientId']
+  PracticeLog:  ['Timestamp', 'PracticeId', 'Date', 'EmpID', 'Name', 'Position', 'Model', 'Stations', 'Qty', 'TrainerID', 'TrainerName', 'Note', 'Photos', 'ById', 'ByName', 'ClientId'],
+  // who works at each station: every save adds rows "from Date + Time on, these people are at Station" (one row per person, EmpID '-' = nobody).
+  // Rows are never changed, so the sheet also shows corrections. Timestamp = when it was recorded
+  StationStaff: ['Timestamp', 'Date', 'Time', 'Station', 'EmpID', 'Name', 'Model', 'ById', 'ByName', 'ClientId']
 };
 
 var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07', 'ST.08'];
@@ -81,6 +85,7 @@ function doGet(e) {
       case 'examresults': return json_(examResults_(p.empId, p.skill));
       case 'examqueue': return json_(examQueue_());
       case 'practice':  return json_(practiceList_(p.from, p.to));
+      case 'staff':     return json_({ ok: true, log: staffLog_(p.from, p.to) });
       default:          return json_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {
@@ -100,13 +105,13 @@ function doPost(e) {
     lock.waitLock(20000);
     var kind = body.kind;
     var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master',
-                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult', roleperm: 'RolePerm', practice: 'PracticeLog' };
+                   exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult', roleperm: 'RolePerm', practice: 'PracticeLog', staff: 'StationStaff' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
-    if (kind === 'practice') practiceSheet_();
+    if (kind === 'practice' || kind === 'staff') logSheet_(target);
     if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && kind !== 'examedit' && kind !== 'roleperm' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_,
-                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_, roleperm: saveRolePerm_, practice: savePractice_ };
+                 exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_, roleperm: saveRolePerm_, practice: savePractice_, staff: saveStaff_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -279,7 +284,7 @@ function status_(model, date, full) {
     return { time: fmtTime_(r.Time), serial: str_(r.Serial), station: str_(r.Station), result: str_(r.Result), name: str_(r.Name), remark: str_(r.Remark) };
   });
   var res = {
-    ok: true, date: today, stations: stations, daily: daily, feed: feed, andon: andon, hourly: hourly, plan: plan,
+    ok: true, date: today, stations: stations, daily: daily, feed: feed, andon: andon, hourly: hourly, plan: plan, staffLog: staffLog_(today, today),
     ngList: ngList.reverse(), defects: defects, downtime: { minutes: downtimeMin, list: downtimeList },
     kpi: { input: Object.keys(input).length, output: outPcs, scans: scans, good: outPcs, ngPcs: ngPcs, ng: ngCount, fpy: outPcs + ngPcs ? Math.round(100 * outPcs / (outPcs + ngPcs)) : null }
   };
@@ -584,13 +589,13 @@ var PERM_DEFAULT = {
   m_dash: ALL4, m_pack: ALL4, m_line: ALL4, m_plan: ALL4, m_ng: ALL4, m_andon: ALL4, m_history: ALL4, m_report: ['LEADER', 'QC', 'ADMIN'],
   m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_practice: ALL4, m_team: ALL4,
   trace: ALL4, daily: ALL4, andon_open: ALL4, andon_close: ALL4,
-  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'],
+  fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], staff: ['LEADER', 'QC', 'ADMIN'],
   exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], skillreq: ['LEADER', 'ADMIN'], examedit: ['ADMIN'], exambank: ['ADMIN'], practice: ['LEADER', 'QC', 'ADMIN'],
   user: ['ADMIN'], model: ['ADMIN'], settings: ['ADMIN']
 };
 var PERM_KEYS = Object.keys(PERM_DEFAULT);
 var PERM_TH = { trace: 'สแกนแพ็ค / สแกน Serial', daily: 'Daily Check', andon_open: 'เรียก Andon', andon_close: 'ปิด Andon', fp: 'บันทึก First Piece',
-  ng: 'บันทึก NG / ซ่อม', plan: 'ตั้งแผนผลิต', exam: 'คุมสอบ / บันทึกผลสอบ', examq: 'จัดคิวสอบปฏิบัติ', skillreq: 'ตั้งทักษะที่ต้องสอบ',
+  ng: 'บันทึก NG / ซ่อม', plan: 'ตั้งแผนผลิต', staff: 'ระบุคนประจำสถานี', exam: 'คุมสอบ / บันทึกผลสอบ', examq: 'จัดคิวสอบปฏิบัติ', skillreq: 'ตั้งทักษะที่ต้องสอบ',
   examedit: 'แก้ไขผลสอบย้อนหลัง', exambank: 'นำเข้าคลังข้อสอบ', practice: 'บันทึกการซ้อมประกอบ', user: 'เพิ่ม / แก้ไขพนักงาน', model: 'ผูกบาร์โค้ดรุ่น', settings: 'ตั้งค่าระบบ', roleperm: 'ตั้งค่าสิทธิ์ Role' };
 /** '' -> null (follow the role); '-' -> []; else the known keys in the list. */
 function parsePerms_(v) {
@@ -689,12 +694,12 @@ function checkPermission_(kind, data, body) {
   return u;
 }
 // ---------- assembly practice (evidence that people trained; never changes the Skill Matrix)
-/** The PracticeLog sheet; made on first use, so setupSheets does not have to be run again. */
-function practiceSheet_() {
-  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('PracticeLog');
+/** A log sheet (PracticeLog, StationStaff); made on first use, so setupSheets does not have to be run again. */
+function logSheet_(name) {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(name);
   if (sh && sh.getLastRow() > 0) return sh;
-  if (!sh) sh = ss.insertSheet('PracticeLog');
-  var h = SHEETS.PracticeLog;
+  if (!sh) sh = ss.insertSheet(name);
+  var h = SHEETS[name];
   sh.getRange(1, 1, 1, h.length).setValues([h]).setFontWeight('bold').setBackground('#0b1426').setFontColor('#e8eefb');
   sh.setFrozenRows(1);
   return sh;
@@ -728,7 +733,7 @@ function savePractice_(body) {
   var rows = people.map(function (u) {
     return [t.iso, id, date, u.empId, u.name, str_(u.position), d.model, stations.join(', '), String(qty), trainer.empId, trainer.name, str_(d.note).slice(0, 500), urls.join(' '), by.empId, by.name, body.clientId];
   });
-  var sh = practiceSheet_(), at = sh.getLastRow() + 1;
+  var sh = logSheet_('PracticeLog'), at = sh.getLastRow() + 1;
   sh.getRange(at, 1, rows.length, rows[0].length).setNumberFormat('@').setValues(rows);
   sh.getRange(at, SHEETS.PracticeLog.indexOf('Qty') + 1, rows.length, 1).setNumberFormat('0').setValues(rows.map(function () { return [qty]; }));
   return { ok: true, warnings: [], practiceId: id, saved: rows.length };
@@ -750,6 +755,46 @@ function practiceList_(from, to) {
   });
   list.sort(function (a, b) { return b.date.localeCompare(a.date) || b.ts.localeCompare(a.ts); });
   return { ok: true, sessions: list };
+}
+// ---------- who works at each station
+function saveStaff_(body) {
+  var d = body.data || {}, t = when_(body.createdAt), by = requireUser_(d.empId);
+  var time = String(d.time || t.time);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('เวลาไม่ถูกต้อง');
+  if (time > t.time) time = t.time;
+  var users = {};
+  users_().users.forEach(function (u) { if (u.active) users[u.empId] = u; });
+  var seen = {}, rows = [];
+  (d.items || []).forEach(function (x) {
+    var st = String(x.station || '');
+    if (STATIONS.indexOf(st) < 0) throw new Error('สถานีไม่ถูกต้อง: ' + st);
+    if (seen[st]) return;
+    seen[st] = {};
+    var people = (x.people || []).map(function (p) { return String(p.empId || '').trim(); }).filter(function (id) { if (seen[st][id]) return false; seen[st][id] = true; return true; })
+      .map(function (id) { if (!users[id]) throw new Error('ไม่พบพนักงาน ' + id + ' หรือปิดใช้งานแล้ว'); return users[id]; });
+    if (!people.length) people = [{ empId: '-', name: '' }];
+    people.forEach(function (u) { rows.push([t.iso, t.date, time, st, u.empId, u.name, str_(d.model), by.empId, by.name, body.clientId]); });
+  });
+  if (!rows.length) throw new Error('ยังไม่ได้เลือกสถานี');
+  var sh = logSheet_('StationStaff');
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setNumberFormat('@').setValues(rows);
+  return { ok: true, warnings: [], saved: rows.length };
+}
+/** Entries in a date range, in the order they were saved: [{ id, date, time, station, people, by, ts, model }] */
+function staffLog_(from, to) {
+  if (!SpreadsheetApp.getActive().getSheetByName('StationStaff')) return [];
+  var by = {}, list = [];
+  rows_('StationStaff').forEach(function (r) {
+    var date = fmtDate_(r.Date);
+    if ((from && date < from) || (to && date > to)) return;
+    var k = str_(r.ClientId) + '|' + str_(r.Station), e = by[k];
+    if (!e) {
+      e = by[k] = { id: str_(r.ClientId), date: date, time: fmtTime_(r.Time), station: str_(r.Station), people: [], by: str_(r.ByName), ts: str_(r.Timestamp), model: str_(r.Model) };
+      list.push(e);
+    }
+    if (str_(r.EmpID) !== '-') e.people.push({ empId: str_(r.EmpID), name: str_(r.Name) });
+  });
+  return list;
 }
 /** Adds or updates one row of the Users sheet (ADMIN only, checked in doPost). */
 function saveUser_(body) {
