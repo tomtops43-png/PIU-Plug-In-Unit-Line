@@ -17,11 +17,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <script src="assets/js/i18n-dict.js?v=46"></script>
-  <script src="assets/js/i18n.js?v=46"></script>
-  <link rel="stylesheet" href="assets/css/app.css?v=46">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=46">
-  <link rel="stylesheet" href="assets/css/dashboard.css?v=46">
+  <script src="assets/js/i18n-dict.js?v=47"></script>
+  <script src="assets/js/i18n.js?v=47"></script>
+  <link rel="stylesheet" href="assets/css/app.css?v=47">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=47">
+  <link rel="stylesheet" href="assets/css/dashboard.css?v=47">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -212,6 +212,7 @@
       <button type="button" class="nav-gt" aria-expanded="true"><span class="nav-gt-txt">บุคลากร & ทักษะ</span><small>People</small><svg viewBox="0 0 24 24" class="ico chev"><path d="M6 9l6 6 6-6"/></svg></button>
       <button data-view="skill"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5l2.2 2.2L21 15"/></svg><span>Skill Matrix</span></button>
       <button data-view="exam"><svg viewBox="0 0 24 24" class="ico"><path d="M7 3h10l3 3v15H4V3h3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>ข้อสอบ</span></button>
+      <button data-view="practice"><svg viewBox="0 0 24 24" class="ico"><path d="M14.5 6.5a4 4 0 0 1 5-3.8l-2.6 2.6 1.8 1.8 2.6-2.6a4 4 0 0 1-5.3 5L8.5 17a2 2 0 1 1-2.8-2.8z"/><path d="M3 21h18"/></svg><span>ซ้อมประกอบ</span></button>
       <button data-view="team"><svg viewBox="0 0 24 24" class="ico"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .8 3.2 2.6 3.7 5.2"/></svg><span>พนักงาน</span></button>
     </div>
     <button type="button" class="nav-mini-btn" id="navMini" title="ย่อ / ขยายเมนู"><svg viewBox="0 0 24 24" class="ico"><path d="M15 6l-6 6 6 6"/></svg><span>ย่อเมนู</span></button>
@@ -487,13 +488,20 @@
     <!-- ============ TEAM / SKILL MATRIX ============ -->
     <section id="view-skill" class="view">
       <div class="line-head"><div><h1>Skill Matrix <span class="en">ทักษะพนักงาน PIU</span></h1><p class="muted">Level ล่าสุดจากการสอบ (ข้อเขียน + ปฏิบัติ + แก้ปัญหา) · เป้าตามตำแหน่งจากชีต ExamConfig · รายชื่อจากเมนูพนักงาน</p></div>
-        <div class="row gap-s wrap"><button class="btn btn-primary" id="skmStart">+ จัดสอบ</button><button class="btn btn-ghost" id="skmReload">โหลดใหม่</button></div></div>
+        <div class="row gap-s wrap"><button class="btn btn-primary" id="skmStart">+ จัดสอบ</button><button class="btn btn-ghost" id="skmPractice">ซ้อมประกอบ</button><button class="btn btn-ghost" id="skmReload">โหลดใหม่</button></div></div>
       <div id="skm"></div>
     </section>
 
     <section id="view-exam" class="view">
       <div class="line-head"><div><h1>ข้อสอบทักษะ <span class="en">Skill exam</span></h1><p class="muted">A ข้อเขียน + C แก้ปัญหา (ตรวจอัตโนมัติ) · B ภาคปฏิบัติตาม OWS (ผู้ประเมินให้คะแนน) · รูปหลักฐานทุกครั้ง · ผลขึ้น Skill Matrix ทันที</p></div></div>
       <div id="exm"></div>
+    </section>
+
+    <!-- ============ ASSEMBLY PRACTICE (training evidence) ============ -->
+    <section id="view-practice" class="view">
+      <div class="line-head"><div><h1>ซ้อมประกอบ <span class="en">Assembly practice</span></h1><p class="muted">เก็บหลักฐานว่าพนักงานได้ซ้อมประกอบ พร้อมรูปถ่าย · ไม่นับเป็นผลสอบ และไม่เปลี่ยน Level ใน Skill Matrix</p></div></div>
+      <div id="prcForm"></div>
+      <div id="prcLog"></div>
     </section>
 
     <section id="view-team" class="view">
@@ -690,15 +698,16 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=46"></script>
-  <script src="assets/js/mobile.js?v=46"></script>
-  <script src="assets/js/ui-dialog.js?v=46"></script>
-  <script src="assets/js/api.js?v=46"></script>
-  <script src="assets/js/report-pdf.js?v=46"></script>
-  <script src="assets/js/app.js?v=46"></script>
-  <script src="assets/js/history.js?v=46"></script>
-  <script src="assets/js/dashboard.js?v=46"></script>
-  <script src="assets/js/exam.js?v=46"></script>
+  <script src="assets/js/config.js?v=47"></script>
+  <script src="assets/js/mobile.js?v=47"></script>
+  <script src="assets/js/ui-dialog.js?v=47"></script>
+  <script src="assets/js/api.js?v=47"></script>
+  <script src="assets/js/report-pdf.js?v=47"></script>
+  <script src="assets/js/app.js?v=47"></script>
+  <script src="assets/js/history.js?v=47"></script>
+  <script src="assets/js/dashboard.js?v=47"></script>
+  <script src="assets/js/exam.js?v=47"></script>
+  <script src="assets/js/practice.js?v=47"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

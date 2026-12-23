@@ -1111,6 +1111,7 @@ ${o.note ? `<div><b>หมายเหตุ:</b> ${esc(o.note)}</div>` : ""}
   window.PIU_EXAM = {
     show(view) { (view === "skill" ? showMatrix() : showExam()).catch((e) => A().toast(e.message, "ng")); },
     reload() { X.sm = null; X.data = null; X.users = null; X.results = null; const v = A().S.view; if (v === "skill" || v === "exam") this.show(v); },
+    shrink, thumb, printHtml, // also used by practice.js
     levelOf, positions: () => positionsOf(((X.data || X.sm) || {}).config)
   };
   document.addEventListener("DOMContentLoaded", () => {
