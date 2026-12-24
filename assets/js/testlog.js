@@ -11,7 +11,7 @@
   const OLD_GS = "Code.gs ยังเป็นรุ่นเก่า: วาง Code.gs ใหม่ แล้วกด New version";
   const AGENT = ["SETUP.cmd", "UNINSTALL.cmd", "install.ps1", "agent.ps1", "run.vbs", "README.txt"];
   const PAGE = 60, CHUNK = 2000, LATE_MIN = 25; // the agent reports at least every 10 minutes
-  const RES = { PASS: ["ok", "ผ่าน"], FAIL: ["ng", "ไม่ผ่าน"], PART: ["warn", "ผ่าน แต่ไม่ครบหัวข้อ"] };
+  const RES = { PASS: ["ok", "ผ่าน"], FAIL: ["ng", "ไม่ผ่าน"], PART: ["warn", "ไม่ครบหัวข้อ"] };
   const P = { days: 7, from: "", to: "", q: "", po: "", res: "ALL", data: null, max: PAGE, open: null };
 
   const msg = (e) => (/Unknown (action|kind)/.test(e.message) ? OLD_GS : e.message);
@@ -94,7 +94,7 @@
     $("#tsCsv").disabled = !list.length;
     $("#tsList").innerHTML = list.slice(0, P.max).map((r) => `<button type="button" class="ts-run ${RES[r.result] ? RES[r.result][0] : ""}" data-id="${esc(r.id)}">
         <span class="ts-when mono"><b>${esc(r.time)}</b><small>${esc(r.date)}</small></span>
-        <span class="ts-main"><b translate="no">${esc(r.model)}</b><small translate="no">PO ${esc(r.po || "–")}${r.ref ? " · Ref " + esc(r.ref) : ""}</small>${r.fails ? `<small class="ts-bad" translate="no">${esc(r.fails)}</small>` : ""}${r.missing ? `<small class="ts-miss">ไม่มีหัวข้อ: <span translate="no">${esc(r.missing)}</span></small>` : ""}</span>
+        <span class="ts-main"><b translate="no">${esc(r.model)}</b><small translate="no">PO ${esc(r.po || "–")}${r.ref ? " · Ref " + esc(r.ref) : ""}</small>${r.fails ? `<small class="ts-bad" translate="no">${esc(r.fails)}</small>` : ""}${r.missing ? `<small class="ts-miss">หัวข้อที่ไม่ครบ: <span translate="no">${esc(r.missing)}</span></small>` : ""}</span>
         <span class="ts-side">${r.result === "PART" ? `<span class="chip warn">ไม่ครบหัวข้อ</span>` : chip(r.result)}<small>ครั้งที่ ${r.n}</small></span></button>`).join("") || `<div class="empty">ไม่มีผลเทสในช่วงนี้</div>`;
     if (list.length > P.max) $("#tsList").insertAdjacentHTML("beforeend", `<button type="button" class="btn btn-ghost ts-more" id="tsMore">แสดงเพิ่ม (${list.length - P.max})</button>`);
     if ($("#tsMore")) $("#tsMore").onclick = () => { P.max += PAGE; drawRuns(); };
@@ -108,16 +108,17 @@
   // ------------------------------------------------------------ one run
   const group = (v) => (/^\d{5,}$/.test(v) ? v.replace(/\B(?=(\d{3})+$)/g, ",") : v);
   function tables(det) {
-    const topics = []; det.forEach((x) => { if (!topics.includes(x[0])) topics.push(x[0]); });
-    return topics.map((t) => { const rows = det.filter((x) => x[0] === t), bad = rows.filter((x) => x[4] !== "PASS").length;
-      return `<h4 class="ts-h"><span translate="no">${esc(t)}</span> <span class="chip ${bad ? "ng" : "ok"}" translate="no">${rows.length - bad}/${rows.length}</span></h4>
-      <table class="ts-tbl"><thead><tr><th>จุดวัด</th><th>เกณฑ์</th><th>ค่าที่วัดได้</th><th>ผล</th></tr></thead><tbody translate="no">${rows.map((x) => `<tr class="${x[4] === "PASS" ? "" : "bad"}"><td>${esc(x[1])}</td><td>${esc(x[2])}</td><td>${esc(group(x[3]))}</td><td>${esc(x[4])}</td></tr>`).join("")}</tbody></table>`; }).join("");
+    // a step = [topic, channel, limit, value, result, plug]; a run can test two plugs. PENDING / AREA = no pass and no fail
+    const name = (x) => (x[5] ? x[5] + " · " : "") + x[0], topics = [...new Set(det.map(name))];
+    return topics.map((t) => { const rows = det.filter((x) => name(x) === t), ok = rows.filter((x) => x[4] === "PASS").length, bad = rows.some((x) => x[4] === "FAIL");
+      return `<h4 class="ts-h"><span translate="no">${esc(t)}</span> <span class="chip ${bad ? "ng" : ok < rows.length ? "warn" : "ok"}" translate="no">${ok}/${rows.length}</span></h4>
+      <table class="ts-tbl"><thead><tr><th>จุดวัด</th><th>เกณฑ์</th><th>ค่าที่วัดได้</th><th>ผล</th></tr></thead><tbody translate="no">${rows.map((x) => `<tr class="${x[4] === "PASS" ? "" : x[4] === "FAIL" ? "bad" : "open"}"><td>${esc(x[1])}</td><td>${esc(x[2])}</td><td>${esc(group(x[3]))}</td><td>${esc(x[4])}</td></tr>`).join("")}</tbody></table>`; }).join("");
   }
   async function detail(r) {
     const body = $("#tsDlgBody"), pdf = $("#tsDlgPdf");
     const head = `<div class="dy-res ${r.result === "FAIL" ? "ng" : r.result === "PASS" ? "ok" : "part"}"><span class="dy-big">${r.result === "PASS" ? "✓" : r.result === "FAIL" ? "✕" : "!"}</span><div><b>${RES[r.result] ? RES[r.result][1] : esc(r.result)}</b>
       <div class="small"><span translate="no"><b>${esc(r.model)}</b> · PO ${esc(r.po)}${r.ref ? " · Ref " + esc(r.ref) : ""}</span></div><div class="mono small">${esc(r.date)} ${esc(r.time)} · <span>ครั้งที่ ${r.n}</span></div></div></div>
-      ${r.missing ? `<div class="banner warn">ไม่มีหัวข้อ: <span translate="no">${esc(r.missing)}</span></div>` : ""}`;
+      ${r.missing ? `<div class="banner warn">หัวข้อที่ไม่ครบ: <span translate="no">${esc(r.missing)}</span></div>` : ""}`;
     P.open = r.id; pdf.disabled = true; body.innerHTML = head + `<div class="empty">กำลังโหลด…</div>`;
     if (!$("#tsDlg").open) $("#tsDlg").showModal();
     try {
@@ -132,11 +133,11 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
 <style>@page{size:A4;margin:11mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font:10.5px/1.3 "IBM Plex Sans Thai",sans-serif;color:#0c1830;margin:0}
 .top{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #2563eb;padding-bottom:6px;margin-bottom:8px}h1{font-size:17px;margin:0}.r{font-size:16px;font-weight:700;padding:4px 14px;border-radius:8px;color:#fff;background:#b45309}.r.PASS{background:#15803d}.r.FAIL{background:#dc2626}
-table{font:inherit;width:100%;border-collapse:collapse}td,th{border:1px solid #c8d3e3;padding:2.5px 6px;text-align:left}th{background:#eef3fa}.i th{width:18%}h4{margin:8px 0 3px;font-size:11.5px;break-after:avoid}h4 .chip{color:#5a6a86;font-weight:400}tr{break-inside:avoid}.bad td{background:#fde8ec;color:#b91c1c;font-weight:700}
+table{font:inherit;width:100%;border-collapse:collapse}td,th{border:1px solid #c8d3e3;padding:2.5px 6px;text-align:left}th{background:#eef3fa}.i th{width:18%}h4{margin:8px 0 3px;font-size:11.5px;break-after:avoid}h4 .chip{color:#5a6a86;font-weight:400}tr{break-inside:avoid}.open td{color:#b45309}.bad td{background:#fde8ec;color:#b91c1c;font-weight:700}
 .ts-tbl{table-layout:fixed}</style></head><body>
 <div class="top"><h1>ผลเทสไฟฟ้า ST.07 · Electrical Test Report</h1><span class="r ${esc(r.result)}">${RES[r.result] ? RES[r.result][1] : esc(r.result)}</span></div>
 <table class="i"><tr><th>PO No</th><td translate="no"><b>${esc(r.po)}</b></td><th>วันที่ / เวลา</th><td>${esc(r.date)} ${esc(r.time)}</td></tr>
-<tr><th>รุ่น</th><td translate="no">${esc(r.model)}${r.ref ? "<br>Ref " + esc(r.ref) : ""}</td><th>ครั้งที่ (ของวัน)</th><td>${r.n}</td></tr>${r.missing ? `<tr><th>ไม่มีหัวข้อ</th><td colspan="3" translate="no">${esc(r.missing)}</td></tr>` : ""}</table>
+<tr><th>รุ่น</th><td translate="no">${esc(r.model)}${r.ref ? "<br>Ref " + esc(r.ref) : ""}</td><th>ครั้งที่ (ของวัน)</th><td>${r.n}</td></tr>${r.missing ? `<tr><th>หัวข้อที่ไม่ครบ</th><td colspan="3" translate="no">${esc(r.missing)}</td></tr>` : ""}</table>
 ${tables(d.detail)}<p>ไฟล์ <span translate="no">${esc(d.file)}</span></p></body></html>`, `PIU_ST07_${r.id}`.replace(/[^\w.-]+/g, "_"));
   }
   function save(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
@@ -149,10 +150,11 @@ ${tables(d.detail)}<p>ไฟล์ <span translate="no">${esc(d.file)}</span></p
   }
 
   // ------------------------------------------------------------ upload by hand
-  // pieces that never cut a run in two: each one starts at a line with List = 1
+  // pieces that never cut a run in two: all lines of a run have the same time in the first column
   function pieces(lines) {
     const out = []; let at = 0, cut = 0;
-    lines.forEach((l, i) => { if (/,\s*"?plug\s*\d+"?\s*,\s*"?1"?\s*,/i.test(l)) { if (i - at >= CHUNK) { out.push([at, cut > at ? cut : i]); at = cut > at ? cut : i; } cut = i; } });
+    let last = "";
+    lines.forEach((l, i) => { const t = l.split(",")[0]; if (t.trim() && t !== last) { last = t; if (i - at >= CHUNK) { out.push([at, cut > at ? cut : i]); at = cut > at ? cut : i; } cut = i; } });
     if (at < lines.length) out.push([at, lines.length]);
     return out;
   }

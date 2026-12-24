@@ -128,7 +128,7 @@ function doPost(e) {
       try { was = JSON.parse(pr.getProperty('TESTER_SEEN') || '{}'); } catch (x2) { /* start again */ }
       seen.newest = rep ? str_(rep.newest).slice(0, 80) : was.newest || ''; seen.error = rep ? str_(rep.error).slice(0, 200) : was.error || '';
       pr.setProperty('TESTER_SEEN', JSON.stringify(seen));
-      return json_({ ok: true, added: got.added || 0, updated: got.updated || 0, runs: got.runs.length, skipped: got.skipped });
+      return json_({ ok: true, added: got.added || 0, updated: got.updated || 0, runs: got.runs.length, skipped: got.skipped, sample: got.sample, parser: TEST_PARSER });
     }
     // writes: checkPermission_ below checks the signed employee session for every kind
     // (the first ADMIN on an empty Users sheet needs the device token instead)
@@ -795,12 +795,12 @@ function checkPermission_(kind, data, body) {
 // =============================================================
 // ST.07 test results (sheet TestRuns)
 // CSV of the tester: Date/Time, PO No, Model, Plug, List, Step Description, Channel, Criteria Limit, Measured Value, Result
-// Since 2026-12-14 there are more columns between Model and Plug (RefNum and a number), so Plug..Result are counted back from Result.
+// Since 2026-12-14 there are more columns between Model and Plug (RefNum and a number), so the step columns are found by their content: Plug, List number, "... Test".
 // The log has no run number: List starts at 1 again for every run.
 // =============================================================
 var TEST_TOPICS = ['Grounding Test', 'Short Circuit Test', 'Insulation Test', 'Continuity Test', 'Load Test'];
-/** Topics a full test must have. Plug 2 has no load test (switched off in the tester program). */
-function testTopics_(plug) { return /2/.test(plug) ? TEST_TOPICS.slice(0, 4) : TEST_TOPICS; }
+/** Topics a full test must have, for each plug that was tested (the KSB100DT program loads Plug 2 too). */
+function testTopics_() { return TEST_TOPICS; }
 
 function testerGen_() { return Number(PropertiesService.getScriptProperties().getProperty('TESTER_GEN') || 1); }
 function testerOk_(key) {
@@ -846,65 +846,82 @@ function testWhen_(text, fileDate) {
   return date ? { date: date, time: time } : null;
 }
 /** lines = raw CSV lines, start = line number of lines[0] in the file (1 = header). Must begin at the first step of a run. */
+var TEST_PARSER = '3'; // raise it when testParse_ learns something new: the PC of the tester then sends all its files again by itself
 function testParse_(file, start, lines) {
-  var f = /(\d{4})(\d{2})(\d{2})/.exec(String(file || '')), fileDate = f ? f[1] + '-' + f[2] + '-' + f[3] : '';
+  var f = /(\d{4})(\d{2})(\d{2})/.exec(String(file || '')), fileDate = f ? (Number(f[1]) > 2400 ? Number(f[1]) - 543 : f[1]) + '-' + f[2] + '-' + f[3] : ''; // the PC sometimes names files with the Buddhist year (25691215.csv)
   if (!Array.isArray(lines)) throw new Error('ไม่มีข้อมูลผลเทส');
   if (lines.length > 6000) throw new Error('ส่งข้อมูลผลเทสมากเกินไปในครั้งเดียว');
   start = Math.max(1, Math.floor(Number(start) || 1));
   var name = String(file || ''), tail = /^\d{8}\.csv$/i.test(name) ? '' : '-' + name.replace(/\.csv$/i, '').replace(/[^0-9A-Za-z]+/g, '_').slice(-40); // several files of one day
-  var runs = [], cur = null, skipped = 0;
+  var runs = [], cur = null, skipped = 0, sample = '';
   lines.forEach(function (line, i) {
     if (!String(line).trim()) return;
-    var c = csvCells_(line), e = c.length - 1;
-    while (e > 0 && !/^(PASS|FAIL|OK|NG)$/i.test(c[e])) e--;
-    var no = Number(c[e - 5]), w = e >= 9 && no >= 1 ? testWhen_(c[0], fileDate) : null, plug = c[e - 6], res = /^(PASS|OK)$/i.test(c[e]) ? 'PASS' : 'FAIL';
-    if (!w) { if (!/^date/i.test(c[0])) skipped++; return; }
-    if (!cur || no <= cur.last || c[1] !== cur.po || c[2] !== cur.model || plug !== cur.plug) {
-      cur = { id: w.date.replace(/-/g, '') + '-' + w.time.replace(':', '') + '-L' + ('0000' + (start + i)).slice(-5) + tail, date: w.date, time: w.time, po: c[1], model: c[2], plug: plug, ref: c.slice(3, e - 6).filter(String).join(' · '), steps: [] };
+    var c = csvCells_(line), e = 0, t = 5;
+    while (t < c.length && !(/test$/i.test(c[t]) && Number(c[t - 1]) >= 1 && /^plug/i.test(c[t - 2]))) t++;
+    if (/^[A-Z]+$/i.test(c[t + 4] || '')) e = t + 4; // Step, Channel, Limit, Value, Result
+    else { e = c.length - 1; while (e > 0 && !/^(PASS|FAIL|OK|NG)$/i.test(c[e])) e--; } // else count back from the last result
+    var no = Number(c[e - 5]), w = e >= 9 && no >= 1 ? testWhen_(c[0], fileDate) : null, plug = c[e - 6], res = String(c[e]).toUpperCase();
+    if (!w) { if (!/^date/i.test(c[0]) && !skipped++) sample = String(line).slice(0, 300); return; }
+    // The tester writes a run in one go: every line has the same time. One run can test Plug1 and Plug2, and its lines are not always in order.
+    if (!cur || c[0] !== cur.at || c[1] !== cur.po || c[2] !== cur.model || cur.seen[plug + no]) {
+      cur = { id: w.date.replace(/-/g, '') + '-' + w.time.replace(':', '') + '-L' + ('0000' + (start + i)).slice(-5) + tail, date: w.date, time: w.time, at: c[0], seen: {}, po: c[1], model: c[2], ref: c.slice(3, e - 6).filter(String).join(' · '), steps: [] };
       runs.push(cur);
     }
-    cur.last = no;
-    cur.steps.push([c[e - 4], c[e - 3], c[e - 2], c[e - 1], res]);
+    cur.seen[plug + no] = true;
+    cur.steps.push([c[e - 4], c[e - 3], c[e - 2], c[e - 1], res === 'OK' ? 'PASS' : res === 'NG' ? 'FAIL' : res, plug, no]);
   });
   runs.forEach(function (r) {
-    var bad = r.steps.filter(function (x) { return x[4] !== 'PASS'; });
+    r.steps = r.steps.sort(function (a, b) { return a[6] - b[6]; }).map(function (x) { return x.slice(0, 6); });
+    var bad = r.steps.filter(function (x) { return x[4] === 'FAIL'; }), plugs = [], miss = [], name = function (text, plug) { return text + (/^plug\s*1$/i.test(plug) ? '' : ' (' + plug + ')'); };
+    r.steps.forEach(function (x) { if (plugs.indexOf(x[5]) < 0) plugs.push(x[5]); });
+    r.plug = plugs.join('+');
     r.fail = bad.length;
-    r.fails = bad.map(function (x) { return x[0].replace(/ Test$/i, '') + ' ' + x[1]; });
-    r.missing = testTopics_(r.plug).filter(function (t) { return !r.steps.some(function (x) { return x[0].toLowerCase() === t.toLowerCase(); }); });
-    r.result = bad.length ? 'FAIL' : r.missing.length ? 'PART' : 'PASS'; // PART = everything passed, but not every topic was tested
+    r.fails = bad.map(function (x) { return name(x[0].replace(/ Test$/i, '') + ' ' + x[1], x[5]); });
+    var topics = testTopics_().slice();
+    r.steps.forEach(function (x) { if (topics.indexOf(x[0]) < 0) topics.push(x[0]); });
+    topics.forEach(function (t) {
+      var gaps = plugs.map(function (p) { // null = every step passed or failed, '' = topic not tested, PENDING = not measured; other words of the tester (AREA) are not a pass either
+        var rows = r.steps.filter(function (x) { return x[5] === p && x[0] === t; }), open = rows.filter(function (x) { return x[4] !== 'PASS' && x[4] !== 'FAIL'; });
+        return open.length ? ' ' + open[0][4] : rows.length || TEST_TOPICS.indexOf(t) < 0 ? null : '';
+      });
+      if (gaps.every(function (v) { return v === gaps[0]; })) { if (gaps[0] !== null) miss.push((plugs.length > 1 ? t : name(t, plugs[0])) + gaps[0]); }
+      else gaps.forEach(function (v, k) { if (v !== null) miss.push(name(t, plugs[k]) + v); });
+    });
+    r.missing = miss;
+    r.result = bad.length ? 'FAIL' : miss.length ? 'PART' : 'PASS'; // PART = nothing failed, but not every topic has a result
   });
-  return { runs: runs, skipped: skipped, start: start, end: start + lines.length - 1 };
+  return { runs: runs, skipped: skipped, sample: sample, start: start, end: start + lines.length - 1 };
 }
-/** Adds new runs. A run that was still going when it was sent before is completed. */
+/**
+ * Adds new runs. A run that is in the sheet but reads differently now (it was not finished, or an older version read it wrong) is replaced:
+ * the new row is added first, then the old row goes. Only rows of the same file, the same lines and the same minute can go.
+ */
 function testStore_(got, file, source) {
-  var isNew = !SpreadsheetApp.getActive().getSheetByName('TestRuns'), sh = logSheet_('TestRuns'), h = SHEETS.TestRuns, last, at = {}, add = [], updated = 0;
+  var isNew = !SpreadsheetApp.getActive().getSheetByName('TestRuns'), sh = logSheet_('TestRuns'), h = SHEETS.TestRuns, last, now = {}, when = {}, kept = {}, drop = [], updated = {};
   if (!str_(sh.getRange(1, h.length, 1, 1).getValues()[0][0])) sh.getRange(1, h.length, 1, 1).setValues([['Ref']]); // sheet made before this column
-  testDropBroken_(sh, got, file);
   last = sh.getLastRow();
   if (isNew) sh.getRange(2, 1, sh.getMaxRows() - 1, h.length).setNumberFormat('@'); // text: Sheets must not change times, PO numbers or 9.00E+15
-  if (last > 1) sh.getRange(2, 1, last - 1, 8).getValues().forEach(function (r, i) { at[str_(r[0])] = { row: i + 2, steps: Number(r[7]) || 0 }; });
   var iso = now_().iso, safe = function (v) { return String(v).replace(/^[=+@]+/, ''); };
   got.runs.forEach(function (r) {
-    var row = [r.id, r.date, r.time, safe(r.po), safe(r.model), safe(r.plug), r.result, r.steps.length, r.fail, r.missing.join(', '), safe(r.fails.join(', ')), safe(file), source, iso, JSON.stringify(r.steps), safe(r.ref)];
-    var old = at[r.id];
-    if (!old) { add.push(row); at[r.id] = { row: 0, steps: r.steps.length }; }
-    else if (old.row && r.steps.length > old.steps) { sh.getRange(old.row, 1, 1, h.length).setNumberFormat('@').setValues([row]); updated++; }
+    now[r.id] = [r.id, r.date, r.time, safe(r.po), safe(r.model), safe(r.plug), r.result, r.steps.length, r.fail, r.missing.join(', '), safe(r.fails.join(', ')), safe(file), source, iso, JSON.stringify(r.steps), safe(r.ref)];
+    when[r.id.slice(0, 13)] = true;
   });
-  if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, h.length).setNumberFormat('@').setValues(add);
-  got.added = add.length; got.updated = updated;
+  if (last > 1) sh.getRange(2, 1, last - 1, 12).getValues().forEach(function (r, i) {
+    var id = str_(r[0]), row = now[id], line = Number((/-L(\d+)/.exec(id) || [])[1]);
+    if (row) {
+      var same = !kept[id] && [5, 6, 7, 8, 9, 10].every(function (k) { return str_(r[k]) === str_(row[k]); });
+      if (same) kept[id] = true;
+      else { drop.push(i + 2); updated[id] = true; }
+    } else if (when[id.slice(0, 13)] && str_(r[11]) === String(safe(file)) && line >= got.start && line <= got.end) drop.push(i + 2);
+  });
+  var add = got.runs.filter(function (r) { return !kept[r.id]; }).map(function (r) { return now[r.id]; });
+  if (add.length) sh.getRange(last + 1, 1, add.length, h.length).setNumberFormat('@').setValues(add);
+  for (var i = drop.length - 1; i >= 0; i--) { // whole blocks, from the bottom up
+    var end = i; while (i > 0 && drop[i - 1] === drop[i] - 1) i--;
+    sh.deleteRows(drop[i], end - i + 1);
+  }
+  got.updated = add.filter(function (r) { return updated[r[0]]; }).length; got.added = add.length - got.updated;
   return got;
-}
-/** The first version read the new column layout wrong: one row per step, with "Plug1" as the topic. Those rows go when their lines arrive again. */
-function testDropBroken_(sh, got, file) {
-  var last = sh.getLastRow(); if (last < 2) return;
-  sh.getRange(2, 1, last - 1, 12).getValues().map(function (r, i) {
-    var ln = Number((/-L(\d+)/.exec(str_(r[0])) || [])[1]);
-    return str_(r[11]) === String(file) && ln >= got.start && ln <= got.end && /^Plug\d /.test(str_(r[10])) ? i + 2 : 0;
-  }).filter(Number).reverse().forEach(function (row, i, all) { // delete whole blocks, from the bottom up
-    if (i + 1 < all.length && all[i + 1] === row - 1) return;
-    var n = 1; while (i - n >= 0 && all[i - n] === row + n) n++;
-    sh.deleteRows(row, n);
-  });
 }
 function testAgent_(pc, rep) {
   var sh = logSheet_('TestAgent'), h = SHEETS.TestAgent, last = sh.getLastRow(), row = last + 1, cut = function (v, n) { return String(v === null || v === undefined ? '' : v).replace(/^[=+@]+/, '').slice(0, n); };
