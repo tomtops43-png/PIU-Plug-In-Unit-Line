@@ -12,7 +12,7 @@ EN: Reads the daily CSV logs of the ST.07 tester (read-only) and sends new test 
 - Never changes, moves or deletes a log file. Does not touch the tester program.
 - No administrator rights. Files are in %LOCALAPPDATA%\PIU_ST07, Windows task "PIU ST07 Test Log".
 - Network: outgoing HTTPS (443) to script.google.com and script.googleusercontent.com only.
-- Data sent: the lines of the CSV files and the name of this PC.
+- Data sent: the lines of the CSV files, the names of the newest files in the log folder, the log of this program and the name of this PC.
 - Check after setup: run one test, then open today's log. The new result must be there as usual.
 - Turn off: double click UNINSTALL in the folder "files". The log files stay as they are.
 - Keep config.json private: it holds the key of this line.

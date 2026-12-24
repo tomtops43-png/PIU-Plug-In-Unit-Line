@@ -83,7 +83,7 @@
     if (!P.data || P.data.error) { el.innerHTML = ""; return; }
     if (!s) { el.innerHTML = `<i class="off"></i><div><b>PC เครื่องเทสยังไม่ได้เชื่อมต่อ</b><small>ระหว่างนี้อัปโหลดไฟล์ CSV ได้</small></div>`; return; }
     const late = (new Date(P.data.now) - new Date(s.at)) / 60000 > LATE_MIN;
-    el.innerHTML = `<i class="${late ? "off" : "on"}"></i><div><b>${late ? "PC เครื่องเทสไม่ได้ส่งข้อมูล" : "PC เครื่องเทสเชื่อมต่ออยู่"}</b><small>ติดต่อล่าสุด <span class="mono">${esc(s.at.replace("T", " ").slice(0, 16))}</span></small></div>`;
+    el.innerHTML = `<i class="${late ? "off" : "on"}"></i><div><b>${late ? "PC เครื่องเทสไม่ได้ส่งข้อมูล" : "PC เครื่องเทสเชื่อมต่ออยู่"}</b><small>ติดต่อล่าสุด <span class="mono">${esc(s.at.replace("T", " ").slice(0, 16))}</span>${s.newest ? ` · ไฟล์ล่าสุดใน PC <span class="mono" translate="no">${esc(s.newest)}</span>` : ""}</small>${s.error ? `<small class="ts-err" translate="no">${esc(s.error)}</small>` : ""}</div>`;
   }
   function drawRuns() {
     if (!P.data || P.data.error || !$("#tsList")) return;
@@ -94,7 +94,7 @@
     $("#tsCsv").disabled = !list.length;
     $("#tsList").innerHTML = list.slice(0, P.max).map((r) => `<button type="button" class="ts-run ${RES[r.result] ? RES[r.result][0] : ""}" data-id="${esc(r.id)}">
         <span class="ts-when mono"><b>${esc(r.time)}</b><small>${esc(r.date)}</small></span>
-        <span class="ts-main"><b translate="no">${esc(r.model)}</b><small translate="no">PO ${esc(r.po || "–")}</small>${r.fails ? `<small class="ts-bad" translate="no">${esc(r.fails)}</small>` : ""}${r.missing ? `<small class="ts-miss">ไม่มีหัวข้อ: <span translate="no">${esc(r.missing)}</span></small>` : ""}</span>
+        <span class="ts-main"><b translate="no">${esc(r.model)}</b><small translate="no">PO ${esc(r.po || "–")}${r.ref ? " · Ref " + esc(r.ref) : ""}</small>${r.fails ? `<small class="ts-bad" translate="no">${esc(r.fails)}</small>` : ""}${r.missing ? `<small class="ts-miss">ไม่มีหัวข้อ: <span translate="no">${esc(r.missing)}</span></small>` : ""}</span>
         <span class="ts-side">${r.result === "PART" ? `<span class="chip warn">ไม่ครบหัวข้อ</span>` : chip(r.result)}<small>ครั้งที่ ${r.n}</small></span></button>`).join("") || `<div class="empty">ไม่มีผลเทสในช่วงนี้</div>`;
     if (list.length > P.max) $("#tsList").insertAdjacentHTML("beforeend", `<button type="button" class="btn btn-ghost ts-more" id="tsMore">แสดงเพิ่ม (${list.length - P.max})</button>`);
     if ($("#tsMore")) $("#tsMore").onclick = () => { P.max += PAGE; drawRuns(); };
@@ -116,7 +116,7 @@
   async function detail(r) {
     const body = $("#tsDlgBody"), pdf = $("#tsDlgPdf");
     const head = `<div class="dy-res ${r.result === "FAIL" ? "ng" : r.result === "PASS" ? "ok" : "part"}"><span class="dy-big">${r.result === "PASS" ? "✓" : r.result === "FAIL" ? "✕" : "!"}</span><div><b>${RES[r.result] ? RES[r.result][1] : esc(r.result)}</b>
-      <div class="small"><span translate="no"><b>${esc(r.model)}</b> · PO ${esc(r.po)}</span></div><div class="mono small">${esc(r.date)} ${esc(r.time)} · <span>ครั้งที่ ${r.n}</span></div></div></div>
+      <div class="small"><span translate="no"><b>${esc(r.model)}</b> · PO ${esc(r.po)}${r.ref ? " · Ref " + esc(r.ref) : ""}</span></div><div class="mono small">${esc(r.date)} ${esc(r.time)} · <span>ครั้งที่ ${r.n}</span></div></div></div>
       ${r.missing ? `<div class="banner warn">ไม่มีหัวข้อ: <span translate="no">${esc(r.missing)}</span></div>` : ""}`;
     P.open = r.id; pdf.disabled = true; body.innerHTML = head + `<div class="empty">กำลังโหลด…</div>`;
     if (!$("#tsDlg").open) $("#tsDlg").showModal();
@@ -136,15 +136,15 @@ table{font:inherit;width:100%;border-collapse:collapse}td,th{border:1px solid #c
 .ts-tbl{table-layout:fixed}</style></head><body>
 <div class="top"><h1>ผลเทสไฟฟ้า ST.07 · Electrical Test Report</h1><span class="r ${esc(r.result)}">${RES[r.result] ? RES[r.result][1] : esc(r.result)}</span></div>
 <table class="i"><tr><th>PO No</th><td translate="no"><b>${esc(r.po)}</b></td><th>วันที่ / เวลา</th><td>${esc(r.date)} ${esc(r.time)}</td></tr>
-<tr><th>รุ่น</th><td translate="no">${esc(r.model)}</td><th>ครั้งที่ (ของวัน)</th><td>${r.n}</td></tr>${r.missing ? `<tr><th>ไม่มีหัวข้อ</th><td colspan="3" translate="no">${esc(r.missing)}</td></tr>` : ""}</table>
+<tr><th>รุ่น</th><td translate="no">${esc(r.model)}${r.ref ? "<br>Ref " + esc(r.ref) : ""}</td><th>ครั้งที่ (ของวัน)</th><td>${r.n}</td></tr>${r.missing ? `<tr><th>ไม่มีหัวข้อ</th><td colspan="3" translate="no">${esc(r.missing)}</td></tr>` : ""}</table>
 ${tables(d.detail)}<p>ไฟล์ <span translate="no">${esc(d.file)}</span></p></body></html>`, `PIU_ST07_${r.id}`.replace(/[^\w.-]+/g, "_"));
   }
   function save(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
   function csv() {
     // a leading = + - @ would run as a formula in Excel
     const cell = (v) => { let s = String(v == null ? "" : v); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
-    const rows = [["Date", "Time", "PO", "Model", "Plug", "TestNo", "Result", "Steps", "Fail", "FailItems", "MissingTopics", "RunId"]];
-    found().filter((r) => P.res === "ALL" || r.result === P.res).forEach((r) => rows.push([r.date, r.time, r.po, r.model, r.plug, r.n, r.result, r.steps, r.fail, r.fails, r.missing, r.id]));
+    const rows = [["Date", "Time", "PO", "Ref", "Model", "Plug", "TestNo", "Result", "Steps", "Fail", "FailItems", "MissingTopics", "RunId"]];
+    found().filter((r) => P.res === "ALL" || r.result === P.res).forEach((r) => rows.push([r.date, r.time, r.po, r.ref, r.model, r.plug, r.n, r.result, r.steps, r.fail, r.fails, r.missing, r.id]));
     save(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }), P.po ? `PIU_ST07_${P.po.replace(/[^\w.-]+/g, "_")}.csv` : `PIU_ST07_${P.from}_${P.to}.csv`);
   }
 
@@ -152,7 +152,7 @@ ${tables(d.detail)}<p>ไฟล์ <span translate="no">${esc(d.file)}</span></p
   // pieces that never cut a run in two: each one starts at a line with List = 1
   function pieces(lines) {
     const out = []; let at = 0, cut = 0;
-    lines.forEach((l, i) => { if (/^[^,]*,[^,]*,[^,]*,[^,]*,"?1"?,/.test(l)) { if (i - at >= CHUNK) { out.push([at, cut > at ? cut : i]); at = cut > at ? cut : i; } cut = i; } });
+    lines.forEach((l, i) => { if (/,\s*"?plug\s*\d+"?\s*,\s*"?1"?\s*,/i.test(l)) { if (i - at >= CHUNK) { out.push([at, cut > at ? cut : i]); at = cut > at ? cut : i; } cut = i; } });
     if (at < lines.length) out.push([at, lines.length]);
     return out;
   }

@@ -1353,6 +1353,7 @@ textarea.ux-in { height: auto; min-height: 84px; padding-top: 12px; resize: vert
 .ts-seen i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--idle); }
 .ts-seen i.on { background: var(--ok); box-shadow: 0 0 0 5px var(--ok-soft); }
 .ts-seen small { display: block; color: var(--muted); }
+.ts-seen .ts-err { color: var(--ng); overflow-wrap: anywhere; }
 .ts-find { display: flex; gap: 8px; }
 .ts-find .input { min-width: 0; flex: 1; }
 .ts-find .btn { flex: none; }
