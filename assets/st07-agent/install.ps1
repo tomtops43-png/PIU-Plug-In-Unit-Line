@@ -10,7 +10,7 @@ $dest = Join-Path $env:LOCALAPPDATA 'PIU_ST07'
 $mark = Join-Path $dest 'lastrun.txt'   # the agent writes it at every start
 $src = Split-Path -Parent $MyInvocation.MyCommand.Path
 $inv = [Globalization.CultureInfo]::InvariantCulture
-$dated = '(?<!\d)20\d\d[-_.]?[01]\d[-_.]?[0-3]\d(?!\d)'
+$dated = '(?<!\d)2[05]\d\d[-_.]?[01]\d[-_.]?[0-3]\d(?!\d)'
 function Show-Box([string]$text, [string]$buttons = 'OK', [string]$icon = 'Information') { return [string][Windows.Forms.MessageBox]::Show($text, $title, $buttons, $icon) }
 # newest daily log (*.csv with a date in the name) in this folder and its sub-folders
 function Find-Newest([string]$path) {

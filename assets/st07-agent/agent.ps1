@@ -6,14 +6,14 @@
 # agent.log, so a problem can be found without going to the PC.
 param([switch]$ShowResult)
 $ErrorActionPreference = 'Stop'
-$version = '2'
+$version = '3'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $stateFile = Join-Path $dir 'state.json'
 $logFile = Join-Path $dir 'agent.log'
 $maxLines = 2000          # lines per request
 $reportMinutes = 10       # tell the web "this PC is on" at least this often
 $inv = [Globalization.CultureInfo]::InvariantCulture
-$dated = '(?<!\d)20\d\d[-_.]?[01]\d[-_.]?[0-3]\d(?!\d)'
+$dated = '(?<!\d)2[05]\d\d[-_.]?[01]\d[-_.]?[0-3]\d(?!\d)'
 
 function Write-Log([string]$text) {
   $old = @()
@@ -22,7 +22,7 @@ function Write-Log([string]$text) {
 }
 function Save-State {
   $tmp = $stateFile + '.tmp'
-  [IO.File]::WriteAllText($tmp, (@{ lastReport = $script:lastReport; lastError = $script:lastError; files = $script:sent } | ConvertTo-Json -Depth 4))
+  [IO.File]::WriteAllText($tmp, (@{ lastReport = $script:lastReport; lastError = $script:lastError; parser = $script:parser; files = $script:sent } | ConvertTo-Json -Depth 4))
   Move-Item -LiteralPath $tmp -Destination $stateFile -Force
 }
 # Shared read: the tester program can keep writing while we read. The size comes from the open file, because the size
@@ -35,11 +35,15 @@ function Send-Data([hashtable]$data) {
   $body = $data | ConvertTo-Json -Depth 4 -Compress
   $r = Invoke-RestMethod -Uri $cfg.url -Method Post -ContentType 'text/plain;charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 120
   if (-not $r.ok) { $why = [string]$r.error; if (-not $why) { $why = 'unexpected answer from the server' }; throw $why }
+  # The web says which version of its log reader answered. When it was improved, all files are sent once more (the web keeps each run once).
+  $now = [string]$r.parser; if (-not $now) { $now = 'none' }
+  if ($script:parser -and $script:parser -ne $now) { $script:again = $true }
+  $script:parser = $now
   return $r
 }
 
 $added = 0; $failed = ''; $files = @(); $cfg = $null
-$script:sent = @{}; $script:lastReport = [long]0; $script:lastError = ''
+$script:sent = @{}; $script:lastReport = [long]0; $script:lastError = ''; $script:parser = ''; $script:again = $false
 try {
   [IO.File]::WriteAllText((Join-Path $dir 'lastrun.txt'), [DateTime]::UtcNow.Ticks.ToString($inv))
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -49,6 +53,7 @@ try {
       $s = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
       if ($s.lastReport) { $script:lastReport = [long]$s.lastReport }
       $script:lastError = [string]$s.lastError
+      $script:parser = [string]$s.parser
       foreach ($p in $s.files.PSObject.Properties) { $script:sent[$p.Name] = @{ size = [long]$p.Value.size; line = [int]$p.Value.line } }
     } catch { Write-Log 'state.json is damaged: sending all files again (the web ignores runs it already has)' }
   }
@@ -71,7 +76,9 @@ try {
       # Send again from the first line of the last run we sent: that run may not have been finished.
       $from = 1
       if ($known -and $size -ge $known.size -and $known.line -le $lines.Length) { $from = $known.line }
-      $starts = @(for ($i = $from - 1; $i -lt $lines.Length; $i++) { if ($lines[$i] -match ',\s*"?plug\s*\d+"?\s*,\s*"?1"?\s*,') { $i + 1 } })
+      # All lines of one run have the same time in the first column: a run starts where that time changes.
+      $last = ''
+      $starts = @(for ($i = $from - 1; $i -lt $lines.Length; $i++) { $at = ($lines[$i] -split ',')[0]; if ($at.Trim() -and $at -ne $last) { $last = $at; $i + 1 } })
       $newRuns = 0
       while ($from -le $lines.Length) {
         $to = $lines.Length
@@ -81,7 +88,7 @@ try {
         }
         $r = Send-Data @{ file = $name; start = $from; lines = [string[]]$lines[($from - 1)..($to - 1)] }
         $newRuns += [int]$r.added
-        if ([int]$r.skipped) { Write-Log ($name + ': ' + $r.skipped + ' line(s) not understood, header: ' + $lines[0]) }
+        if ([int]$r.skipped) { Write-Log ($name + ': ' + $r.skipped + ' line(s) not understood, header: ' + $lines[0] + ' | first: ' + $r.sample) }
         $from = $to + 1
       }
       $lastStart = 1
@@ -109,5 +116,9 @@ if ($cfg -and ($ShowResult -or $failed -ne $script:lastError -or ([DateTime]::Ut
     $script:lastReport = [DateTime]::UtcNow.Ticks; $script:lastError = $failed
     Save-State
   } catch { if (-not $failed) { $failed = $_.Exception.Message }; try { Write-Log ('ERROR report: ' + $_.Exception.Message) } catch { } }
+}
+if ($script:again) {
+  $script:sent = @{}
+  try { Save-State; Write-Log 'The web can read more now: sending all files again' } catch { }
 }
 if ($ShowResult) { return @{ added = $added; error = $failed; files = $files.Length } }

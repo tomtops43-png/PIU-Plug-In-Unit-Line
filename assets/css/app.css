@@ -1378,6 +1378,7 @@ textarea.ux-in { height: auto; min-height: 84px; padding-top: 12px; resize: vert
 .ts-tbl th, .ts-tbl td { padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .ts-tbl th { color: var(--muted); font-weight: 600; }
 .ts-tbl th:last-child, .ts-tbl td:last-child { width: 58px; }
+.ts-tbl .open td { color: var(--warn); }
 .ts-tbl .bad td { color: var(--ng); font-weight: 700; background: var(--ng-soft); }
 .dy-res.part { background: var(--warn-soft); color: var(--warn); }
 #tsTop .p-row { grid-template-columns: minmax(0, 1fr) minmax(50px, .8fr) auto; }
