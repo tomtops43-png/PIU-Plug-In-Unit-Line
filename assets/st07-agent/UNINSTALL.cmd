@@ -1,3 +1,3 @@
 @echo off
 cd /d "%TEMP%"
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0setup.ps1" -Uninstall
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0install.ps1" -Uninstall
