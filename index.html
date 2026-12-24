@@ -17,11 +17,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <script src="assets/js/i18n-dict.js?v=51"></script>
-  <script src="assets/js/i18n.js?v=51"></script>
-  <link rel="stylesheet" href="assets/css/app.css?v=51">
-  <link rel="stylesheet" href="assets/css/mobile.css?v=51">
-  <link rel="stylesheet" href="assets/css/dashboard.css?v=51">
+  <script src="assets/js/i18n-dict.js?v=52"></script>
+  <script src="assets/js/i18n.js?v=52"></script>
+  <link rel="stylesheet" href="assets/css/app.css?v=52">
+  <link rel="stylesheet" href="assets/css/mobile.css?v=52">
+  <link rel="stylesheet" href="assets/css/dashboard.css?v=52">
 </head>
 <body>
   <!-- ============ SPLASH (shown while the app starts; mobile.js removes it) ============ -->
@@ -201,6 +201,7 @@
     <div class="nav-group" data-group="qual">
       <button type="button" class="nav-gt" aria-expanded="true"><span class="nav-gt-txt">คุณภาพ & เอกสาร</span><small>Quality</small><svg viewBox="0 0 24 24" class="ico chev"><path d="M6 9l6 6 6-6"/></svg></button>
       <button data-view="ng"><svg viewBox="0 0 24 24" class="ico"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg><span>NG / ซ่อม</span><b class="nav-badge" id="navNg" hidden>0</b></button>
+      <button data-view="test"><svg viewBox="0 0 24 24" class="ico"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M6 13h3l2-5 3 8 1.6-3H18"/></svg><span>ผลเทส ST.07</span></button>
       <button data-view="docs"><svg viewBox="0 0 24 24" class="ico"><path d="M3 6h7l2 2h9v11H3z"/></svg><span>เอกสาร</span></button>
     </div>
     <div class="nav-group" data-group="data">
@@ -453,6 +454,12 @@
       <div id="dyBody"></div>
     </section>
 
+    <!-- ============ ST.07 TEST RESULTS (from the CSV log of the tester PC) ============ -->
+    <section id="view-test" class="view">
+      <div class="line-head"><div><h1>ผลเทส ST.07 <span class="en">Electrical test results</span></h1><p class="muted">ผลเทสไฟฟ้ารายครั้ง จาก Log ของเครื่องเทส</p></div></div>
+      <div id="tsBody"></div>
+    </section>
+
     <!-- ============ ASSEMBLY PRACTICE (training evidence) ============ -->
     <section id="view-practice" class="view">
       <div class="line-head"><div><h1>ซ้อมประกอบ <span class="en">Assembly practice</span></h1><p class="muted">เก็บหลักฐานว่าพนักงานได้ซ้อมประกอบ พร้อมรูปถ่าย · ไม่นับเป็นผลสอบ และไม่เปลี่ยน Level ใน Skill Matrix</p></div></div>
@@ -674,6 +681,7 @@
   </dialog>
 
   <dialog id="dyDlg" class="dlg"><div class="dlg-body"><div id="dyDlgBody"></div><button type="button" class="btn btn-ghost" id="dyDlgClose">ปิด</button></div></dialog>
+  <dialog id="tsDlg" class="dlg ts-dlg"><div class="dlg-body"><div id="tsDlgBody"></div><div class="row gap-s wrap"><button type="button" class="btn btn-ghost" id="tsDlgPdf">📄 PDF</button><button type="button" class="btn btn-ghost" id="tsDlgClose">ปิด</button></div></div></dialog>
 
   <!-- ============ PHONE: bottom tab bar + menu sheet (mobile.js) ============ -->
   <nav id="tabbar" class="tabbar" aria-label="เมนูมือถือ"></nav>
@@ -689,18 +697,19 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="assets/js/config.js?v=51"></script>
-  <script src="assets/js/mobile.js?v=51"></script>
-  <script src="assets/js/ui-dialog.js?v=51"></script>
-  <script src="assets/js/api.js?v=51"></script>
-  <script src="assets/js/report-pdf.js?v=51"></script>
-  <script src="assets/js/staff.js?v=51"></script>
-  <script src="assets/js/app.js?v=51"></script>
-  <script src="assets/js/history.js?v=51"></script>
-  <script src="assets/js/dashboard.js?v=51"></script>
-  <script src="assets/js/exam.js?v=51"></script>
-  <script src="assets/js/practice.js?v=51"></script>
-  <script src="assets/js/daily.js?v=51"></script>
+  <script src="assets/js/config.js?v=52"></script>
+  <script src="assets/js/mobile.js?v=52"></script>
+  <script src="assets/js/ui-dialog.js?v=52"></script>
+  <script src="assets/js/api.js?v=52"></script>
+  <script src="assets/js/report-pdf.js?v=52"></script>
+  <script src="assets/js/staff.js?v=52"></script>
+  <script src="assets/js/app.js?v=52"></script>
+  <script src="assets/js/history.js?v=52"></script>
+  <script src="assets/js/dashboard.js?v=52"></script>
+  <script src="assets/js/exam.js?v=52"></script>
+  <script src="assets/js/practice.js?v=52"></script>
+  <script src="assets/js/daily.js?v=52"></script>
+  <script src="assets/js/testlog.js?v=52"></script>
   <div id="scanOverlay" class="scan-overlay" aria-live="assertive"></div>
 </body>
 </html>

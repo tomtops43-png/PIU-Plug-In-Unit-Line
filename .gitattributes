@@ -1,0 +1,2 @@
+# Windows files: keep CRLF and BOM exactly as they are
+assets/st07-agent/* -text

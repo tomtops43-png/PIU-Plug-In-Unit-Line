@@ -22,6 +22,9 @@
  * Daily check   : GET ?action=dailymonth&month=yyyy-MM (checks, confirmers, guide pictures); POST kind daily -> DailyCheck,
  *              dailyconf (second person confirms) -> DailyConfirm, dailyimg (guide picture of an item) -> DailyImage.
  *              Both sheets are created on first save; photos in the Drive folder DAILY_FOLDER_ID (created if missing)
+ * ST.07 test results: the PC of the tester sends new lines of its daily CSV log (assets/st07-agent) with POST {action:"testlog", key, file, start, lines};
+ *              the web page can upload a CSV too (kind testlog). One row per test run in the sheet TestRuns (created on first save).
+ *              GET ?action=testruns&from&to&po | testrun&id | testerkey (ADMIN: key of the tester PC, may only add test logs)
  * Who works at each station: GET ?action=staff&from=&to= ; POST kind staff -> sheet StationStaff (created on first save); status has today's staffLog
  */
 
@@ -57,7 +60,10 @@ var SHEETS = {
   PracticeLog:  ['Timestamp', 'PracticeId', 'Date', 'EmpID', 'Name', 'Position', 'Model', 'Stations', 'Qty', 'TrainerID', 'TrainerName', 'Note', 'Photos', 'ById', 'ByName', 'ClientId'],
   // who works at each station: every save adds rows "from Date + Time on, these people are at Station" (one row per person, EmpID '-' = nobody).
   // Rows are never changed, so the sheet also shows corrections. Timestamp = when it was recorded
-  StationStaff: ['Timestamp', 'Date', 'Time', 'Station', 'EmpID', 'Name', 'Model', 'ById', 'ByName', 'ClientId']
+  StationStaff: ['Timestamp', 'Date', 'Time', 'Station', 'EmpID', 'Name', 'Model', 'ById', 'ByName', 'ClientId'],
+  // one row per test run of the ST.07 tester. RunId = date-time-line in the CSV, so sending a file again never doubles a run.
+  // Detail = JSON [[topic, channel, limit, value, result], ...] and must stay the last column (lists are read without it)
+  TestRuns:     ['RunId', 'Date', 'Time', 'PO', 'Model', 'Plug', 'Result', 'Steps', 'Fail', 'Missing', 'FailItems', 'File', 'Source', 'ReceivedAt', 'Detail']
 };
 
 var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07', 'ST.08'];
@@ -93,6 +99,9 @@ function doGet(e) {
       case 'examqueue': return json_(examQueue_());
       case 'practice':  return json_(practiceList_(p.from, p.to));
       case 'dailymonth': return json_(dailyMonth_(p.month));
+      case 'testruns':  return json_(testRuns_(p.from, p.to, p.po));
+      case 'testrun':   return json_(testRun_(p.id));
+      case 'testerkey': return json_(testerKey_(p.session, p.revoke === '1'));
       case 'staff':     return json_({ ok: true, log: staffLog_(p.from, p.to) });
       default:          return json_({ ok: false, error: 'Unknown action' });
     }
@@ -106,6 +115,13 @@ function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (body.action === 'login') return json_(login_(body)); // open: the employee PIN is the check
+    if (body.action === 'testlog') { // the tester PC has its own key, no employee session
+      if (!testerOk_(body.key)) throw new Error('Tester key ไม่ถูกต้องหรือถูกยกเลิกแล้ว');
+      var got = testParse_(body.file, body.start, body.lines);
+      if (got.runs.length) { lock.waitLock(20000); got = testStore_(got, body.file, 'PC ' + str_(body.pc).slice(0, 40)); }
+      PropertiesService.getScriptProperties().setProperty('TESTER_SEEN', JSON.stringify({ at: now_().iso, pc: str_(body.pc).slice(0, 40) }));
+      return json_({ ok: true, added: got.added || 0, updated: got.updated || 0, runs: got.runs.length, skipped: got.skipped });
+    }
     // writes: checkPermission_ below checks the signed employee session for every kind
     // (the first ADMIN on an empty Users sheet needs the device token instead)
     if (body.action !== 'submit') throw new Error('Unknown action');
@@ -114,14 +130,14 @@ function doPost(e) {
     var kind = body.kind;
     var TARGET = { daily: 'DailyCheck', fp: 'FirstPiece', trace: 'Traceability', ng: 'NGLog', plan: 'Plan', andon_open: 'Downtime', andon_close: 'Downtime', user: 'Users', model: 'Master',
                    exam: 'ExamResult', exambank: 'ExamBank', examq: 'ExamQueue', skillreq: 'SkillReq', examedit: 'ExamResult', roleperm: 'RolePerm', practice: 'PracticeLog', staff: 'StationStaff',
-                   dailyconf: 'DailyConfirm', dailyimg: 'DailyImage' };
+                   dailyconf: 'DailyConfirm', dailyimg: 'DailyImage', testlog: 'TestRuns' };
     var target = TARGET[kind];
     if (!target) throw new Error('Unknown kind');
     if (kind === 'practice' || kind === 'staff' || kind === 'dailyconf' || kind === 'dailyimg') logSheet_(target);
-    if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && kind !== 'examedit' && kind !== 'roleperm' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
+    if (kind !== 'andon_close' && kind !== 'user' && kind !== 'model' && kind !== 'exambank' && kind !== 'examedit' && kind !== 'roleperm' && kind !== 'testlog' && alreadySaved_(target, body.clientId)) return json_({ ok: true, duplicate: true, warnings: [] });
     var SAVE = { daily: saveDaily_, fp: saveFp_, trace: saveTrace_, ng: saveNg_, plan: savePlan_, andon_open: andonOpen_, andon_close: andonClose_, user: saveUser_, model: saveModelBarcode_,
                  exam: saveExam_, exambank: saveExamBank_, examq: saveExamQueue_, skillreq: saveSkillReq_, examedit: saveExamEdit_, roleperm: saveRolePerm_, practice: savePractice_, staff: saveStaff_,
-                 dailyconf: saveDailyConfirm_, dailyimg: saveDailyImage_ };
+                 dailyconf: saveDailyConfirm_, dailyimg: saveDailyImage_, testlog: saveTestLog_ };
     checkPermission_(kind, body.data || {}, body);
     var res = SAVE[kind](body);
     return json_(res);
@@ -653,19 +669,19 @@ var ROLES = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var ALL4 = ['OP', 'LEADER', 'QC', 'ADMIN'];
 var PERM_DEFAULT = {
   m_dash: ALL4, m_pack: ALL4, m_line: ALL4, m_plan: ALL4, m_ng: ALL4, m_andon: ALL4, m_history: ALL4, m_report: ['LEADER', 'QC', 'ADMIN'],
-  m_daily: ALL4, m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_practice: ALL4, m_team: ALL4,
+  m_daily: ALL4, m_test: ALL4, m_docs: ALL4, m_skill: ALL4, m_exam: ALL4, m_practice: ALL4, m_team: ALL4,
   trace: ALL4, daily: ALL4, andon_open: ALL4, andon_close: ALL4,
   fp: ['QC', 'LEADER', 'ADMIN'], ng: ['LEADER', 'QC', 'ADMIN'], plan: ['LEADER', 'ADMIN'], staff: ['LEADER', 'QC', 'ADMIN'],
-  dailyconf: ['LEADER', 'QC', 'ADMIN'], dailyimg: ['LEADER', 'ADMIN'],
+  dailyconf: ['LEADER', 'QC', 'ADMIN'], dailyimg: ['LEADER', 'ADMIN'], testlog: ['LEADER', 'QC', 'ADMIN'],
   exam: ['LEADER', 'QC', 'ADMIN'], examq: ['LEADER', 'QC', 'ADMIN'], skillreq: ['LEADER', 'ADMIN'], examedit: ['ADMIN'], exambank: ['ADMIN'], practice: ['LEADER', 'QC', 'ADMIN'],
   user: ['ADMIN'], model: ['ADMIN'], settings: ['ADMIN']
 };
 var PERM_KEYS = Object.keys(PERM_DEFAULT);
 // keys added after ADMIN had already saved a role: a RolePerm row older than this does not know them yet, so they follow PERM_DEFAULT
 // until the role is saved again
-var PERM_SINCE = { m_daily: '2026-12-23T11:00:00', dailyconf: '2026-12-23T11:00:00', dailyimg: '2026-12-23T11:00:00' };
+var PERM_SINCE = { m_daily: '2026-12-23T11:00:00', dailyconf: '2026-12-23T11:00:00', dailyimg: '2026-12-23T11:00:00', m_test: '2026-12-24T13:00:00', testlog: '2026-12-24T13:00:00' };
 var PERM_TH = { trace: 'สแกนแพ็ค / สแกน Serial', daily: 'Daily Check', andon_open: 'เรียก Andon', andon_close: 'ปิด Andon', fp: 'บันทึก First Piece',
-  ng: 'บันทึก NG / ซ่อม', plan: 'ตั้งแผนผลิต', staff: 'ระบุคนประจำสถานี', dailyconf: 'ยืนยัน Daily Check', dailyimg: 'ใส่รูปตัวอย่าง Daily Check', exam: 'คุมสอบ / บันทึกผลสอบ', examq: 'จัดคิวสอบปฏิบัติ', skillreq: 'ตั้งทักษะที่ต้องสอบ',
+  ng: 'บันทึก NG / ซ่อม', plan: 'ตั้งแผนผลิต', staff: 'ระบุคนประจำสถานี', dailyconf: 'ยืนยัน Daily Check', dailyimg: 'ใส่รูปตัวอย่าง Daily Check', testlog: 'อัปโหลดผลเทส ST.07', exam: 'คุมสอบ / บันทึกผลสอบ', examq: 'จัดคิวสอบปฏิบัติ', skillreq: 'ตั้งทักษะที่ต้องสอบ',
   examedit: 'แก้ไขผลสอบย้อนหลัง', exambank: 'นำเข้าคลังข้อสอบ', practice: 'บันทึกการซ้อมประกอบ', user: 'เพิ่ม / แก้ไขพนักงาน', model: 'ผูกบาร์โค้ดรุ่น', settings: 'ตั้งค่าระบบ', roleperm: 'ตั้งค่าสิทธิ์ Role' };
 /** '' -> null (follow the role); '-' -> []; else the known keys in the list. */
 function parsePerms_(v) {
@@ -768,6 +784,136 @@ function checkPermission_(kind, data, body) {
     throw new Error(u.name + ' ยังไม่ผ่านการอบรมสถานี ' + data.station + ' (ดูคอลัมน์ Stations ในชีต Users)');
   return u;
 }
+// =============================================================
+// ST.07 test results (sheet TestRuns)
+// CSV of the tester: Date/Time, PO No, Model, Plug, List, Step Description, Channel, Criteria Limit, Measured Value, Result
+// The log has no run number: List starts at 1 again for every run.
+// =============================================================
+var TEST_TOPICS = ['Grounding Test', 'Short Circuit Test', 'Insulation Test', 'Continuity Test', 'Load Test'];
+/** Topics a full test must have. Plug 2 has no load test (switched off in the tester program). */
+function testTopics_(plug) { return /2/.test(plug) ? TEST_TOPICS.slice(0, 4) : TEST_TOPICS; }
+
+function testerGen_() { return Number(PropertiesService.getScriptProperties().getProperty('TESTER_GEN') || 1); }
+function testerOk_(key) {
+  var parts = String(key || '').split('.');
+  return parts.length === 3 && parts[0] === 'tester' && Number(parts[1]) === testerGen_() && sign_(parts[0] + '.' + parts[1]) === parts[2];
+}
+/** Key for the program on the tester PC: it can only add test logs. revoke = the key given out before stops working. */
+function testerKey_(session, revoke) {
+  var u = sessionOk_(session) ? findUser_(String(session).split('.')[0]) : null;
+  if (!u || u.role !== 'ADMIN') throw new Error('สร้างตัวติดตั้ง PC เครื่องเทสได้เฉพาะ ADMIN');
+  if (revoke) PropertiesService.getScriptProperties().setProperty('TESTER_GEN', String(testerGen_() + 1));
+  var base = 'tester.' + testerGen_();
+  return { ok: true, key: base + '.' + sign_(base) };
+}
+
+function csvCells_(line) {
+  var out = [], cur = '', q = false;
+  line = String(line).replace(/^\ufeff/, '').replace(/\r$/, '');
+  for (var i = 0; i < line.length; i++) {
+    var c = line.charAt(i);
+    if (q) { if (c === '"' && line.charAt(i + 1) === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { out.push(cur.trim()); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+/** "12/10/2026 11:31" -> {date, time}. The order of day and month follows the PC, so the file name (yyyyMMdd) decides; month first when it does not help. */
+function testWhen_(text, fileDate) {
+  var t = /(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP]M)?/i.exec(text), d = /(\d{1,4})[\/\-.](\d{1,2})[\/\-.](\d{1,4})/.exec(text);
+  if (!t) return null;
+  var h = Number(t[1]) % 24, two = function (n) { return ('0' + n).slice(-2); };
+  if (t[3]) h = h % 12 + (/p/i.test(t[3]) ? 12 : 0);
+  var time = two(h) + ':' + t[2], date = fileDate;
+  if (d) {
+    var iso = d[1].length === 4, y = Number(iso ? d[1] : d[3]), a = Number(iso ? d[2] : d[1]), b = Number(iso ? d[3] : d[2]);
+    if (y < 100) y += 2000;
+    if (y > 2400) y -= 543; // Buddhist year
+    var md = y + '-' + two(a) + '-' + two(b), dm = y + '-' + two(b) + '-' + two(a);
+    date = iso || md === fileDate ? md : dm === fileDate || a > 12 ? dm : md;
+  }
+  return date ? { date: date, time: time } : null;
+}
+/** lines = raw CSV lines, start = line number of lines[0] in the file (1 = header). Must begin at the first step of a run. */
+function testParse_(file, start, lines) {
+  var f = /(\d{4})(\d{2})(\d{2})/.exec(String(file || '')), fileDate = f ? f[1] + '-' + f[2] + '-' + f[3] : '';
+  if (!Array.isArray(lines)) throw new Error('ไม่มีข้อมูลผลเทส');
+  if (lines.length > 6000) throw new Error('ส่งข้อมูลผลเทสมากเกินไปในครั้งเดียว');
+  start = Math.max(1, Math.floor(Number(start) || 1));
+  var runs = [], cur = null, skipped = 0;
+  lines.forEach(function (line, i) {
+    if (!String(line).trim()) return;
+    var c = csvCells_(line), no = Number(c[4]), w = c.length >= 10 && no >= 1 ? testWhen_(c[0], fileDate) : null, res = String(c[9] || '').toUpperCase();
+    if (!w || !res) { if (!/^date/i.test(c[0])) skipped++; return; }
+    if (!cur || no <= cur.last || c[1] !== cur.po || c[2] !== cur.model || c[3] !== cur.plug) {
+      cur = { id: w.date.replace(/-/g, '') + '-' + w.time.replace(':', '') + '-L' + ('0000' + (start + i)).slice(-5), date: w.date, time: w.time, po: c[1], model: c[2], plug: c[3], steps: [] };
+      runs.push(cur);
+    }
+    cur.last = no;
+    cur.steps.push([c[5], c[6], c[7], c[8], res]);
+  });
+  runs.forEach(function (r) {
+    var bad = r.steps.filter(function (x) { return x[4] !== 'PASS'; });
+    r.fail = bad.length;
+    r.fails = bad.map(function (x) { return x[0].replace(/ Test$/i, '') + ' ' + x[1]; });
+    r.missing = testTopics_(r.plug).filter(function (t) { return !r.steps.some(function (x) { return x[0].toLowerCase() === t.toLowerCase(); }); });
+    r.result = bad.length ? 'FAIL' : r.missing.length ? 'PART' : 'PASS'; // PART = everything passed, but not every topic was tested
+  });
+  return { runs: runs, skipped: skipped };
+}
+/** Adds new runs. A run that was still going when it was sent before is completed. */
+function testStore_(got, file, source) {
+  var isNew = !SpreadsheetApp.getActive().getSheetByName('TestRuns'), sh = logSheet_('TestRuns'), h = SHEETS.TestRuns, last = sh.getLastRow(), at = {}, add = [], updated = 0;
+  if (isNew) sh.getRange(2, 1, sh.getMaxRows() - 1, h.length).setNumberFormat('@'); // text: Sheets must not change times, PO numbers or 9.00E+15
+  if (last > 1) sh.getRange(2, 1, last - 1, 8).getValues().forEach(function (r, i) { at[str_(r[0])] = { row: i + 2, steps: Number(r[7]) || 0 }; });
+  var iso = now_().iso, safe = function (v) { return String(v).replace(/^[=+@]+/, ''); };
+  got.runs.forEach(function (r) {
+    var row = [r.id, r.date, r.time, safe(r.po), safe(r.model), safe(r.plug), r.result, r.steps.length, r.fail, r.missing.join(', '), safe(r.fails.join(', ')), safe(file), source, iso, JSON.stringify(r.steps)];
+    var old = at[r.id];
+    if (!old) { add.push(row); at[r.id] = { row: 0, steps: r.steps.length }; }
+    else if (old.row && r.steps.length > old.steps) { sh.getRange(old.row, 1, 1, h.length).setNumberFormat('@').setValues([row]); updated++; }
+  });
+  if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, h.length).setNumberFormat('@').setValues(add);
+  got.added = add.length; got.updated = updated;
+  return got;
+}
+function saveTestLog_(body) {
+  var d = body.data || {}, got = testParse_(d.file, d.start, d.lines);
+  if (!got.runs.length) throw new Error('ไม่พบผลเทสในไฟล์นี้ ต้องเป็นไฟล์ CSV จากเครื่องเทส ST.07');
+  got = testStore_(got, d.file, requireUser_(d.empId).name);
+  return { ok: true, warnings: [], added: got.added, updated: got.updated, runs: got.runs.length, skipped: got.skipped };
+}
+/** All runs from..to, or every run of one PO. n = number of the run on that day. */
+function testRuns_(from, to, po) {
+  var seen = null;
+  try { seen = JSON.parse(PropertiesService.getScriptProperties().getProperty('TESTER_SEEN') || 'null'); } catch (e) { /* no contact yet */ }
+  var sh = SpreadsheetApp.getActive().getSheetByName('TestRuns'), last = sh ? sh.getLastRow() : 0, out = [], count = {};
+  po = str_(po).toUpperCase();
+  if (last > 1) {
+    sh.getRange(2, 1, last - 1, SHEETS.TestRuns.length - 1).getValues()
+      .filter(function (r) { return str_(r[0]); })
+      .sort(function (a, b) { return str_(a[0]) < str_(b[0]) ? -1 : 1; })
+      .forEach(function (r) {
+        var date = fmtDate_(r[1]), n = count[date] = (count[date] || 0) + 1;
+        if (po ? str_(r[3]).toUpperCase() !== po : (from && date < from) || (to && date > to)) return;
+        out.push({ id: str_(r[0]), date: date, time: fmtTime_(r[2]), po: str_(r[3]), model: str_(r[4]), plug: str_(r[5]), result: str_(r[6]), steps: Number(r[7]) || 0,
+                   fail: Number(r[8]) || 0, missing: str_(r[9]), fails: str_(r[10]), n: n });
+      });
+  }
+  return { ok: true, runs: out.reverse(), seen: seen, now: now_().iso };
+}
+function testRun_(id) {
+  var sh = SpreadsheetApp.getActive().getSheetByName('TestRuns'), last = sh ? sh.getLastRow() : 0, w = SHEETS.TestRuns.length;
+  var ids = last > 1 ? sh.getRange(2, 1, last - 1, 1).getValues() : [];
+  for (var i = 0; i < ids.length; i++) if (str_(ids[i][0]) === String(id)) {
+    var r = sh.getRange(i + 2, 1, 1, w).getValues()[0];
+    return { ok: true, id: str_(r[0]), file: str_(r[11]), source: str_(r[12]), receivedAt: str_(r[13]), detail: JSON.parse(r[w - 1] || '[]') };
+  }
+  throw new Error('ไม่พบผลเทสนี้');
+}
+
 // ---------- assembly practice (evidence that people trained; never changes the Skill Matrix)
 /** A log sheet (PracticeLog, StationStaff); made on first use, so setupSheets does not have to be run again. */
 function logSheet_(name) {

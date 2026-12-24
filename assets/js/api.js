@@ -123,11 +123,11 @@
     { key: "menu", th: "เมนูที่เห็น", items: [
       ["m_dash", "Dashboard / TV", ALL4], ["m_pack", "สแกนแพ็ค", ALL4], ["m_line", "ไลน์ผลิต", ALL4], ["m_daily", "Daily Check", ALL4], ["m_plan", "แผน / ผลผลิต", ALL4], ["m_ng", "NG / ซ่อม", ALL4],
       ["m_andon", "Andon / หยุดไลน์", ALL4], ["m_history", "วิเคราะห์ / ย้อนหลัง", ALL4], ["m_report", "รายงาน", ["LEADER", "QC", "ADMIN"]],
-      ["m_docs", "เอกสาร", ALL4], ["m_skill", "Skill Matrix", ALL4], ["m_exam", "ข้อสอบ", ALL4], ["m_practice", "ซ้อมประกอบ", ALL4], ["m_team", "พนักงาน", ALL4]] },
+      ["m_test", "ผลเทส ST.07", ALL4], ["m_docs", "เอกสาร", ALL4], ["m_skill", "Skill Matrix", ALL4], ["m_exam", "ข้อสอบ", ALL4], ["m_practice", "ซ้อมประกอบ", ALL4], ["m_team", "พนักงาน", ALL4]] },
     { key: "work", th: "บันทึกงานในไลน์", items: [
       ["trace", "สแกนแพ็ค / สแกน Serial", ALL4], ["daily", "Daily Check", ALL4], ["andon_open", "เรียก Andon", ALL4], ["andon_close", "ปิด Andon", ALL4],
       ["fp", "บันทึก First Piece", ["QC", "LEADER", "ADMIN"]], ["ng", "บันทึก NG / ซ่อม", ["LEADER", "QC", "ADMIN"]], ["plan", "ตั้งแผนผลิต", ["LEADER", "ADMIN"]], ["staff", "ระบุคนประจำสถานี", ["LEADER", "QC", "ADMIN"]],
-      ["dailyconf", "ยืนยัน Daily Check", ["LEADER", "QC", "ADMIN"]], ["dailyimg", "ใส่รูปตัวอย่าง Daily Check", ["LEADER", "ADMIN"]]] },
+      ["dailyconf", "ยืนยัน Daily Check", ["LEADER", "QC", "ADMIN"]], ["dailyimg", "ใส่รูปตัวอย่าง Daily Check", ["LEADER", "ADMIN"]], ["testlog", "อัปโหลดผลเทส ST.07", ["LEADER", "QC", "ADMIN"]]] },
     { key: "exam", th: "ข้อสอบ / ทักษะ", items: [
       ["exam", "คุมสอบ / บันทึกผลสอบ", ["LEADER", "QC", "ADMIN"]], ["examq", "จัดคิวสอบปฏิบัติ", ["LEADER", "QC", "ADMIN"]],
       ["skillreq", "ตั้งทักษะที่ต้องสอบ", ["LEADER", "ADMIN"]], ["examedit", "แก้ไขผลสอบย้อนหลัง", ["ADMIN"]], ["exambank", "นำเข้าคลังข้อสอบ", ["ADMIN"]],
@@ -523,6 +523,10 @@
     // only the current month is kept for offline use
     dailyMonth: (month) => read("dailymonth", { month }, month === ymd().slice(0, 7) ? "dailymonth" : false),
     staff: (from, to) => read("staff", { from, to }, "staff"),
+    // ST.07 test runs; po = every run of one PO
+    testRuns: (from, to, po) => read("testruns", { from, to, po: po || "" }, po ? false : "testruns"),
+    testRun: (id) => read("testrun", { id }, false),
+    testerKey: (revoke) => httpGet({ action: "testerkey", revoke: revoke ? "1" : "" }),
     // ADMIN: key for a TV screen link (read-only, today only); revoke = every older TV link stops
     tvKey: (revoke) => httpGet({ action: "tvkey", revoke: revoke ? "1" : "" }),
     ping: () => isDemo() ? Promise.resolve({ ok: true, demo: true }) : httpGet({ action: "ping" }),
