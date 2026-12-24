@@ -1359,7 +1359,6 @@ textarea.ux-in { height: auto; min-height: 84px; padding-top: 12px; resize: vert
 .ts-find .btn { flex: none; }
 .ts-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .ts-kpis .ok b { color: var(--ok); } .ts-kpis .ng b { color: var(--ng); } .ts-kpis .warn b { color: var(--warn); }
-.ts-cols { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .ts-run { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 60px; margin-top: 8px; padding: 10px 12px; text-align: left; font-family: var(--font);
   color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 .ts-run:hover { border-color: var(--line-strong); }
@@ -1381,13 +1380,62 @@ textarea.ux-in { height: auto; min-height: 84px; padding-top: 12px; resize: vert
 .ts-tbl .open td { color: var(--warn); }
 .ts-tbl .bad td { color: var(--ng); font-weight: 700; background: var(--ng-soft); }
 .dy-res.part { background: var(--warn-soft); color: var(--warn); }
+.ts-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ts-bar .input { flex: 1 1 180px; min-width: 0; width: auto; }
+#tsTrial { flex: 1 1 100%; } #tsTrial:empty { display: none; }
+.ts-trial { border: 0; background: none; color: var(--muted); font: 500 14px var(--font); padding: 6px 0; cursor: pointer; text-align: left; }
+.ts-trial u, .ts-read u { color: var(--accent-2); }
+.ts-note { margin: -4px 2px 14px; }
+.ts-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 24px; align-items: center; margin-bottom: 14px; padding: 20px 24px; border-radius: 22px; color: #fff; overflow: hidden;
+  background: radial-gradient(circle at 95% -20%, rgba(56, 189, 248, .5), transparent 45%), radial-gradient(circle at 5% 130%, rgba(16, 185, 129, .35), transparent 45%), linear-gradient(120deg, #0b1437 0%, #1e2a78 55%, #3347c4 100%); box-shadow: 0 18px 40px -22px rgba(30, 42, 120, .8); }
+.rate-ring { display: block; width: 158px; } .rate-ring text { font-family: var(--font); }
+.ring-v { animation: tsRing 1s cubic-bezier(.2, .7, .2, 1); } @keyframes tsRing { from { stroke-dasharray: 0 var(--c); } }
+.ts-hk { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.ts-hk > div { padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, .11); border: 1px solid rgba(255, 255, 255, .18); border-top: 3px solid #93c5fd; }
+.ts-hk > .ok { border-top-color: #4ade80; } .ts-hk > .ng { border-top-color: #fb7185; } .ts-hk > .warn { border-top-color: #fbbf24; }
+.ts-hk b { display: block; font: 700 30px/1.15 var(--font); } .ts-hk span { font-size: 13px; opacity: .88; }
+.ts-hf { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 24px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .18); }
+.ts-hf small { opacity: .8; } .ts-hf p { margin: 2px 0 0; overflow-wrap: anywhere; } .ts-hf .PASS { color: #86efac; } .ts-hf .FAIL { color: #fda4af; } .ts-hf .PART, .ts-hf .AREA { color: #fcd34d; }
+#tsDay .c-bar { transform-box: fill-box; transform-origin: bottom; animation: tsGrow .6s cubic-bezier(.2, .7, .2, 1); } @keyframes tsGrow { from { transform: scaleY(0); } }
+.heat rect { cursor: pointer; } .heat .h-none { fill: var(--panel-2); } .heat .h-PASS { fill: var(--ok); } .heat .h-FAIL { fill: var(--ng); } .heat .h-PART { fill: var(--warn); } .h-x { stroke: #fff; stroke-width: 1.6; pointer-events: none; }
+#tsHeat { margin: 6px 0 18px; }
+@media (prefers-reduced-motion: reduce) { .ring-v, #tsDay .c-bar { animation: none; } }
+.ts-half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.c-svg { display: block; width: 100%; height: auto; }
+.c-hit { fill: transparent; } .c-col, .c-pt { cursor: pointer; } .c-col.on .c-hit, .c-pt.on .c-hit { fill: var(--panel-2); }
+.c-grid { stroke: var(--line); } .c-ax { font: 500 11px var(--font); fill: var(--muted); } .c-top { font: 700 12px var(--font); fill: var(--text); }
+path.c-PASS, circle.c-PASS { fill: var(--ok); } path.c-FAIL { fill: var(--ng); } path.c-PART, circle.c-PART { fill: var(--warn); }
+.c-line { fill: none; stroke: var(--idle); stroke-width: 2; stroke-linejoin: round; } .c-lim { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; } .c-dot { stroke: var(--panel-solid); stroke-width: 2; }
+.c-leg { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.c-leg i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; } .c-leg .rd { border-radius: 50%; } .c-leg .dm { transform: rotate(45deg) scale(.85); border-radius: 0; } .c-leg .ln { width: 18px; height: 0; border-radius: 0; border-top: 2px dashed var(--muted); vertical-align: middle; }
+i.c-PASS { background: var(--ok); } i.c-FAIL { background: var(--ng); } i.c-PART { background: var(--warn); }
+.c-none { padding: 40px 0; text-align: center; color: var(--muted); font-size: 13px; }
+.ts-read { margin: 6px 0 0; font-size: 14px; } .ts-read button { border: 0; background: none; padding: 0; min-height: 32px; font: inherit; font-size: 13px; color: var(--text); text-align: left; cursor: pointer; }
+.t-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 42px 52px; gap: 10px; align-items: center; padding: 6px 0; font-size: 14px; }
+.t-track { height: 12px; border-radius: 6px; background: var(--ng-soft); overflow: hidden; } .t-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; } .t-row b, .t-row small { text-align: right; } .t-row small { color: var(--muted); }
+.ts-models table { width: 100%; border-collapse: collapse; font-size: 14px; } .ts-models th, .ts-models td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--line); } .ts-models th { color: var(--muted); font-weight: 600; white-space: nowrap; } .ts-models .r { text-align: right; }
+.ts-watch { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 8px; margin-top: 8px; }
+.ts-watch button { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; text-align: left; font-family: var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.ts-watch button[hidden], .ts-more[hidden] { display: none; }
+.dy-res.part .dy-big { background: var(--warn); }
+.ts-watch span { min-width: 0; overflow-wrap: anywhere; } .ts-watch small { display: block; color: var(--muted); } .ts-watch .chip { flex: none; }
+#tsOut .banner { display: block; margin: 8px 0; }
+.ts-good { color: var(--ok); font-weight: 600; }
+.ts-multi { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 14px; }
+.ts-tr { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; } .ts-trh { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .ts-tr small { overflow-wrap: anywhere; } .ts-lims { display: block; }
+.ts-now { margin: 2px 0 6px; } .ts-now b { font-size: 22px; } .ts-now small { color: var(--muted); margin-right: 8px; }
 #tsTop .p-row { grid-template-columns: minmax(0, 1fr) minmax(50px, .8fr) auto; }
 #tsDlgBody .banner { display: block; margin: 10px 0 0; }
 @media (max-width: 820px) {
   #view-test .h-quick button { min-height: 44px; }
   #view-test .prc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #tsForm { grid-column: 1 / -1; }
-  .ts-cols { grid-template-columns: minmax(0, 1fr); }
+  .ts-half { grid-template-columns: minmax(0, 1fr); }
+  .ts-hero { grid-template-columns: minmax(0, 1fr); padding: 18px 16px; } .rate-ring { margin: 0 auto; }
+  .ts-hk { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ts-hk .big { grid-column: 1 / -1; } .ts-hf { grid-template-columns: minmax(0, 1fr); }
+  .ts-bar .seg { display: flex; width: 100%; } .ts-bar .seg button { flex: 1; min-height: 44px; padding: 8px 6px; }
+  .ts-trial, .ts-read button { min-height: 44px; }
+  .ts-models th, .ts-models td { padding: 9px 4px; font-size: 13px; } .ts-models th { white-space: normal; vertical-align: bottom; }
   .ts-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ts-top .btn { min-height: 44px; }
 }
