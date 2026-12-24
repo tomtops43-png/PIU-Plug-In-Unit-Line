@@ -62,8 +62,10 @@ var SHEETS = {
   // Rows are never changed, so the sheet also shows corrections. Timestamp = when it was recorded
   StationStaff: ['Timestamp', 'Date', 'Time', 'Station', 'EmpID', 'Name', 'Model', 'ById', 'ByName', 'ClientId'],
   // one row per test run of the ST.07 tester. RunId = date-time-line in the CSV, so sending a file again never doubles a run.
-  // Detail = JSON [[topic, channel, limit, value, result], ...] and must stay the last column (lists are read without it)
-  TestRuns:     ['RunId', 'Date', 'Time', 'PO', 'Model', 'Plug', 'Result', 'Steps', 'Fail', 'Missing', 'FailItems', 'File', 'Source', 'ReceivedAt', 'Detail']
+  // Detail = JSON [[topic, channel, limit, value, result], ...] (lists are read without it). Ref = extra columns the tester writes since 2026-12-14 (RefNum ...)
+  TestRuns:     ['RunId', 'Date', 'Time', 'PO', 'Model', 'Plug', 'Result', 'Steps', 'Fail', 'Missing', 'FailItems', 'File', 'Source', 'ReceivedAt', 'Detail', 'Ref'],
+  // last report of the program on the tester PC, one row per PC: to see from here why results do not arrive
+  TestAgent:    ['PC', 'At', 'Version', 'StartedBy', 'Folder', 'Newest', 'Error', 'Files', 'Log']
 };
 
 var STATIONS = ['ST.01', 'ST.02', 'ST.03', 'ST.04', 'ST.05', 'ST.06', 'ST.07', 'ST.08'];
@@ -118,8 +120,14 @@ function doPost(e) {
     if (body.action === 'testlog') { // the tester PC has its own key, no employee session
       if (!testerOk_(body.key)) throw new Error('Tester key ไม่ถูกต้องหรือถูกยกเลิกแล้ว');
       var got = testParse_(body.file, body.start, body.lines);
-      if (got.runs.length) { lock.waitLock(20000); got = testStore_(got, body.file, 'PC ' + str_(body.pc).slice(0, 40)); }
-      PropertiesService.getScriptProperties().setProperty('TESTER_SEEN', JSON.stringify({ at: now_().iso, pc: str_(body.pc).slice(0, 40) }));
+      var rep = body.report && typeof body.report === 'object' ? body.report : null;
+      if (got.runs.length || rep) lock.waitLock(20000);
+      if (rep) testAgent_(body.pc, rep);
+      if (got.runs.length) { got = testStore_(got, body.file, 'PC ' + str_(body.pc).slice(0, 40)); }
+      var pr = PropertiesService.getScriptProperties(), seen = { at: now_().iso, pc: str_(body.pc).slice(0, 40) }, was = {};
+      try { was = JSON.parse(pr.getProperty('TESTER_SEEN') || '{}'); } catch (x2) { /* start again */ }
+      seen.newest = rep ? str_(rep.newest).slice(0, 80) : was.newest || ''; seen.error = rep ? str_(rep.error).slice(0, 200) : was.error || '';
+      pr.setProperty('TESTER_SEEN', JSON.stringify(seen));
       return json_({ ok: true, added: got.added || 0, updated: got.updated || 0, runs: got.runs.length, skipped: got.skipped });
     }
     // writes: checkPermission_ below checks the signed employee session for every kind
@@ -787,6 +795,7 @@ function checkPermission_(kind, data, body) {
 // =============================================================
 // ST.07 test results (sheet TestRuns)
 // CSV of the tester: Date/Time, PO No, Model, Plug, List, Step Description, Channel, Criteria Limit, Measured Value, Result
+// Since 2026-12-14 there are more columns between Model and Plug (RefNum and a number), so Plug..Result are counted back from Result.
 // The log has no run number: List starts at 1 again for every run.
 // =============================================================
 var TEST_TOPICS = ['Grounding Test', 'Short Circuit Test', 'Insulation Test', 'Continuity Test', 'Load Test'];
@@ -842,17 +851,20 @@ function testParse_(file, start, lines) {
   if (!Array.isArray(lines)) throw new Error('ไม่มีข้อมูลผลเทส');
   if (lines.length > 6000) throw new Error('ส่งข้อมูลผลเทสมากเกินไปในครั้งเดียว');
   start = Math.max(1, Math.floor(Number(start) || 1));
+  var name = String(file || ''), tail = /^\d{8}\.csv$/i.test(name) ? '' : '-' + name.replace(/\.csv$/i, '').replace(/[^0-9A-Za-z]+/g, '_').slice(-40); // several files of one day
   var runs = [], cur = null, skipped = 0;
   lines.forEach(function (line, i) {
     if (!String(line).trim()) return;
-    var c = csvCells_(line), no = Number(c[4]), w = c.length >= 10 && no >= 1 ? testWhen_(c[0], fileDate) : null, res = String(c[9] || '').toUpperCase();
-    if (!w || !res) { if (!/^date/i.test(c[0])) skipped++; return; }
-    if (!cur || no <= cur.last || c[1] !== cur.po || c[2] !== cur.model || c[3] !== cur.plug) {
-      cur = { id: w.date.replace(/-/g, '') + '-' + w.time.replace(':', '') + '-L' + ('0000' + (start + i)).slice(-5), date: w.date, time: w.time, po: c[1], model: c[2], plug: c[3], steps: [] };
+    var c = csvCells_(line), e = c.length - 1;
+    while (e > 0 && !/^(PASS|FAIL|OK|NG)$/i.test(c[e])) e--;
+    var no = Number(c[e - 5]), w = e >= 9 && no >= 1 ? testWhen_(c[0], fileDate) : null, plug = c[e - 6], res = /^(PASS|OK)$/i.test(c[e]) ? 'PASS' : 'FAIL';
+    if (!w) { if (!/^date/i.test(c[0])) skipped++; return; }
+    if (!cur || no <= cur.last || c[1] !== cur.po || c[2] !== cur.model || plug !== cur.plug) {
+      cur = { id: w.date.replace(/-/g, '') + '-' + w.time.replace(':', '') + '-L' + ('0000' + (start + i)).slice(-5) + tail, date: w.date, time: w.time, po: c[1], model: c[2], plug: plug, ref: c.slice(3, e - 6).filter(String).join(' · '), steps: [] };
       runs.push(cur);
     }
     cur.last = no;
-    cur.steps.push([c[5], c[6], c[7], c[8], res]);
+    cur.steps.push([c[e - 4], c[e - 3], c[e - 2], c[e - 1], res]);
   });
   runs.forEach(function (r) {
     var bad = r.steps.filter(function (x) { return x[4] !== 'PASS'; });
@@ -861,16 +873,19 @@ function testParse_(file, start, lines) {
     r.missing = testTopics_(r.plug).filter(function (t) { return !r.steps.some(function (x) { return x[0].toLowerCase() === t.toLowerCase(); }); });
     r.result = bad.length ? 'FAIL' : r.missing.length ? 'PART' : 'PASS'; // PART = everything passed, but not every topic was tested
   });
-  return { runs: runs, skipped: skipped };
+  return { runs: runs, skipped: skipped, start: start, end: start + lines.length - 1 };
 }
 /** Adds new runs. A run that was still going when it was sent before is completed. */
 function testStore_(got, file, source) {
-  var isNew = !SpreadsheetApp.getActive().getSheetByName('TestRuns'), sh = logSheet_('TestRuns'), h = SHEETS.TestRuns, last = sh.getLastRow(), at = {}, add = [], updated = 0;
+  var isNew = !SpreadsheetApp.getActive().getSheetByName('TestRuns'), sh = logSheet_('TestRuns'), h = SHEETS.TestRuns, last, at = {}, add = [], updated = 0;
+  if (!str_(sh.getRange(1, h.length, 1, 1).getValues()[0][0])) sh.getRange(1, h.length, 1, 1).setValues([['Ref']]); // sheet made before this column
+  testDropBroken_(sh, got, file);
+  last = sh.getLastRow();
   if (isNew) sh.getRange(2, 1, sh.getMaxRows() - 1, h.length).setNumberFormat('@'); // text: Sheets must not change times, PO numbers or 9.00E+15
   if (last > 1) sh.getRange(2, 1, last - 1, 8).getValues().forEach(function (r, i) { at[str_(r[0])] = { row: i + 2, steps: Number(r[7]) || 0 }; });
   var iso = now_().iso, safe = function (v) { return String(v).replace(/^[=+@]+/, ''); };
   got.runs.forEach(function (r) {
-    var row = [r.id, r.date, r.time, safe(r.po), safe(r.model), safe(r.plug), r.result, r.steps.length, r.fail, r.missing.join(', '), safe(r.fails.join(', ')), safe(file), source, iso, JSON.stringify(r.steps)];
+    var row = [r.id, r.date, r.time, safe(r.po), safe(r.model), safe(r.plug), r.result, r.steps.length, r.fail, r.missing.join(', '), safe(r.fails.join(', ')), safe(file), source, iso, JSON.stringify(r.steps), safe(r.ref)];
     var old = at[r.id];
     if (!old) { add.push(row); at[r.id] = { row: 0, steps: r.steps.length }; }
     else if (old.row && r.steps.length > old.steps) { sh.getRange(old.row, 1, 1, h.length).setNumberFormat('@').setValues([row]); updated++; }
@@ -878,6 +893,24 @@ function testStore_(got, file, source) {
   if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, h.length).setNumberFormat('@').setValues(add);
   got.added = add.length; got.updated = updated;
   return got;
+}
+/** The first version read the new column layout wrong: one row per step, with "Plug1" as the topic. Those rows go when their lines arrive again. */
+function testDropBroken_(sh, got, file) {
+  var last = sh.getLastRow(); if (last < 2) return;
+  sh.getRange(2, 1, last - 1, 12).getValues().map(function (r, i) {
+    var ln = Number((/-L(\d+)/.exec(str_(r[0])) || [])[1]);
+    return str_(r[11]) === String(file) && ln >= got.start && ln <= got.end && /^Plug\d /.test(str_(r[10])) ? i + 2 : 0;
+  }).filter(Number).reverse().forEach(function (row, i, all) { // delete whole blocks, from the bottom up
+    if (i + 1 < all.length && all[i + 1] === row - 1) return;
+    var n = 1; while (i - n >= 0 && all[i - n] === row + n) n++;
+    sh.deleteRows(row, n);
+  });
+}
+function testAgent_(pc, rep) {
+  var sh = logSheet_('TestAgent'), h = SHEETS.TestAgent, last = sh.getLastRow(), row = last + 1, cut = function (v, n) { return String(v === null || v === undefined ? '' : v).replace(/^[=+@]+/, '').slice(0, n); };
+  pc = cut(pc, 40);
+  if (last > 1) sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r, i) { if (str_(r[0]) === pc) row = i + 2; });
+  sh.getRange(row, 1, 1, h.length).setNumberFormat('@').setValues([[pc, now_().iso, cut(rep.version, 20), cut(rep.startedBy, 20), cut(rep.folder, 300), cut(rep.newest, 200), cut(rep.error, 500), cut(rep.files, 6000), cut(rep.log, 6000)]]);
 }
 function saveTestLog_(body) {
   var d = body.data || {}, got = testParse_(d.file, d.start, d.lines);
@@ -892,14 +925,16 @@ function testRuns_(from, to, po) {
   var sh = SpreadsheetApp.getActive().getSheetByName('TestRuns'), last = sh ? sh.getLastRow() : 0, out = [], count = {};
   po = str_(po).toUpperCase();
   if (last > 1) {
-    sh.getRange(2, 1, last - 1, SHEETS.TestRuns.length - 1).getValues()
+    var refAt = SHEETS.TestRuns.length, refs = sh.getRange(2, refAt, last - 1, 1).getValues();
+    sh.getRange(2, 1, last - 1, 14).getValues()
+      .map(function (r, i) { return r.concat(refs[i]); })
       .filter(function (r) { return str_(r[0]); })
       .sort(function (a, b) { return str_(a[0]) < str_(b[0]) ? -1 : 1; })
       .forEach(function (r) {
         var date = fmtDate_(r[1]), n = count[date] = (count[date] || 0) + 1;
         if (po ? str_(r[3]).toUpperCase() !== po : (from && date < from) || (to && date > to)) return;
         out.push({ id: str_(r[0]), date: date, time: fmtTime_(r[2]), po: str_(r[3]), model: str_(r[4]), plug: str_(r[5]), result: str_(r[6]), steps: Number(r[7]) || 0,
-                   fail: Number(r[8]) || 0, missing: str_(r[9]), fails: str_(r[10]), n: n });
+                   fail: Number(r[8]) || 0, missing: str_(r[9]), fails: str_(r[10]), ref: str_(r[14]), n: n });
       });
   }
   return { ok: true, runs: out.reverse(), seen: seen, now: now_().iso };
@@ -909,7 +944,7 @@ function testRun_(id) {
   var ids = last > 1 ? sh.getRange(2, 1, last - 1, 1).getValues() : [];
   for (var i = 0; i < ids.length; i++) if (str_(ids[i][0]) === String(id)) {
     var r = sh.getRange(i + 2, 1, 1, w).getValues()[0];
-    return { ok: true, id: str_(r[0]), file: str_(r[11]), source: str_(r[12]), receivedAt: str_(r[13]), detail: JSON.parse(r[w - 1] || '[]') };
+    return { ok: true, id: str_(r[0]), file: str_(r[11]), source: str_(r[12]), receivedAt: str_(r[13]), detail: JSON.parse(r[14] || '[]') };
   }
   throw new Error('ไม่พบผลเทสนี้');
 }

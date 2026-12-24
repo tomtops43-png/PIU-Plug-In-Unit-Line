@@ -58,6 +58,7 @@ window.PIU_I18N_DICT = {
   "ของชิ้นงานแรก": ["of the first piece", "首件的"],
   "ของรุ่นที่ผลิต": ["of the model produced", "生产型号的"],
   "ของรุ่นนี้": ["for this model", "此型号的"],
+  "ไฟล์ล่าสุดใน": ["newest file on the", "最新文件，位于"],
   "ของวัน": ["for the day", "当日"],
   "ของส่วนที่มี": ["of the existing parts", "已有部分的"],
   "ของเสีย": ["Defects", "不良"],
