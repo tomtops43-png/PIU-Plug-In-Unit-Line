@@ -9,7 +9,7 @@
   const A = () => window.PIU_APP;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const OLD_GS = "Code.gs ยังเป็นรุ่นเก่า: วาง Code.gs ใหม่ แล้วกด New version";
-  const AGENT = ["SETUP.cmd", "UNINSTALL.cmd", "setup.ps1", "agent.ps1", "run.vbs", "README.txt"];
+  const AGENT = ["SETUP.cmd", "UNINSTALL.cmd", "install.ps1", "agent.ps1", "run.vbs", "README.txt"];
   const PAGE = 60, CHUNK = 2000, LATE_MIN = 25; // the agent reports at least every 10 minutes
   const RES = { PASS: ["ok", "ผ่าน"], FAIL: ["ng", "ไม่ผ่าน"], PART: ["warn", "ผ่าน แต่ไม่ครบหัวข้อ"] };
   const P = { days: 7, from: "", to: "", q: "", po: "", res: "ALL", data: null, max: PAGE, open: null };
@@ -182,8 +182,9 @@ ${tables(d.detail)}<p>ไฟล์ <span translate="no">${esc(d.file)}</span></p
     try {
       const { key } = await API.testerKey();
       const files = await Promise.all(AGENT.map(async (n) => { const r = await fetch("assets/st07-agent/" + n); if (!r.ok) throw new Error("HTTP " + r.status); return [n, new Uint8Array(await r.arrayBuffer())]; }));
+      // SETUP is the only file at the top: Windows hides extensions, so anything else there gets double-clicked by mistake
       files.push(["config.json", new TextEncoder().encode(JSON.stringify({ url: API.apiUrl(), key, folder: "" }, null, 2))]);
-      save(zip(files.map(([n, d]) => ["PIU_ST07/" + n, d])), "PIU_ST07_Setup.zip");
+      save(zip(files.map(([n, d]) => ["PIU_ST07/" + (n === "SETUP.cmd" ? "" : "files/") + n, d])), "PIU_ST07_Setup.zip");
     } catch (e) { toast(msg(e), "ng"); }
   }
   // plain ZIP without compression

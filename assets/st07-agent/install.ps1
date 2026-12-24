@@ -48,7 +48,8 @@ try {
 
   # 2. copy the program
   [void](New-Item -ItemType Directory -Path $dest -Force)
-  foreach ($n in 'agent.ps1', 'run.vbs', 'setup.ps1', 'UNINSTALL.cmd', 'README.txt') { Copy-Item -LiteralPath (Join-Path $src $n) -Destination $dest -Force }
+  foreach ($n in 'agent.ps1', 'run.vbs', 'install.ps1', 'UNINSTALL.cmd', 'README.txt') { Copy-Item -LiteralPath (Join-Path $src $n) -Destination $dest -Force }
+  Remove-Item -LiteralPath (Join-Path $dest 'setup.ps1') -Force -ErrorAction SilentlyContinue # name used by the first version
   $cfg = [IO.File]::ReadAllText((Join-Path $src 'config.json')) | ConvertFrom-Json
   $cfg.folder = $folder
   [IO.File]::WriteAllText((Join-Path $dest 'config.json'), ($cfg | ConvertTo-Json))
